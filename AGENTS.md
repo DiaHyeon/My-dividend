@@ -5,8 +5,8 @@ Read BRIEF.md before doing anything. It is the single source of truth and contai
 ## Rules
 - **Scope & Communication Protocol**: Always state clearly and explicitly what you are going to do before doing it, and strictly NEVER exceed or do more than what was requested or stated (ห้ามทำเกินกว่าที่บอกโดยเด็ดขาด).
 - **App Positioning**: Positioned strictly as a Dividend Tracker & Holding application tailored for Buy & Hold dividend investors (not a high-frequency trading journal); holdings adjustments and DCA corrections are handled via existing modular edit and transaction modals.
-- Stack is Expo + TypeScript (Expo SDK 57).
-- Read the exact versioned Expo docs at https://docs.expo.dev/versions/v57.0.0/ before writing any code.
+- Stack is Expo + TypeScript (Expo SDK 58).
+- Read the exact versioned Expo docs at https://docs.expo.dev/versions/v58.0.0/ before writing any code.
 - All monetary and share counts must be NUMERIC(15, 4) (never use FLOAT or REAL).
 - Every Supabase table must have Row Level Security (RLS) enabled.
 - Never commit secret keys or sensitive URLs into version control; keep them in .env.
@@ -74,7 +74,7 @@ Read BRIEF.md before doing anything. It is the single source of truth and contai
 - For Calm Mint Design System rollout, enforce single source of truth design tokens in `src/theme/tokens.ts` (`colors.bg: #EAF3EE`, `surface: #FBFFFD`, `ink: #123D2A`, `accent: #6FCDA8`, `shadow: #A9CDB9`, `gainOnLight: #1F7A52`, `lossOnLight: #B4412D`, `radii.pill: 999`, `radii.card: 26`, `radii.sheet: 30`, `borderWidth: 2`), Google Fonts (`BricolageGrotesque_800ExtraBold`, `JetBrainsMono_700Bold`, `NotoSansThai_500Medium`, `NotoSansThai_700Bold` without duplicate `fontWeight`), reusable UI Kit components (`Card`, `Pill`, `CapsuleButton`, `HardShadow`, `DashedDivider`, `SheetFrame`, `CalmText`), maintaining 100% complete rollout across all screens (`Dashboard`, `Portfolio`, `AssetsScreen`, `AuthScreen`) and modals (`AddAsset`, `EditAsset`, `SellAsset`, `EditTransaction`, `CalendarPicker`, `SectorPicker`, `ImportCsv`, `OfflineNoticeToast`).
 - For Sign-up In-App Verification Banner, on successful account creation requiring email confirmation in `AuthScreen.tsx`, display a prominent in-app Calm Mint status banner (`colors.ink`, 2px `colors.accent`, 4px shadow `colors.shadow`) holding for 2.0 seconds with concise bilingual text (`ยืนยันอีเมลของคุณ / Verify Email ✉️`) before automatically transitioning to the Sign In tab, with instant tap-to-dismiss support.
 - For Ex-Dividend (XD) Reminders in `notificationService.ts`, format all reminder notifications using the Calm Mint star symbol `✦ [Symbol]` (e.g. `✦ [PTT] ขึ้นเครื่องหมาย XD พรุ่งนี้! ถือหุ้นไว้เพื่อรับสิทธิเงินปันผล`) rather than the yellow bell emoji `🔔`, maintaining clean, minimalist, and premium brand aesthetics.
-- For Splash Screen and Visual Assets, maintain `assets/splash-icon.png` with a full-bleed `#131E30` dark perimeter eliminating white squircle corner artifacts, and configure matching `backgroundColor: "#131E30"` across `app.json` (`splash`, `android.splash`, and `expo-splash-screen` plugin) for a 100% seamless, borderless launch experience.
+- For Splash Screen and Visual Assets, maintain `assets/splash-icon.png` with a full-bleed `#131E30` dark perimeter eliminating white squircle corner artifacts, and configure matching `backgroundColor: "#131E30"` in `app.json` (`expo-splash-screen` plugin) for a 100% seamless, borderless launch experience.
 - For Git Hygiene and Design File Exclusion, maintain `.gitignore` with `calm-bundle/`, `docs/calm/`, and `*.html` to ensure external web design HTML prototypes, bundles, and planning documents remain strictly local on the developer's machine and are never committed or pushed to GitHub repositories.
 - ห้ามเพิ่ม license header ในไฟล์โค้ด มีแค่ไฟล์ LICENSE ที่ root
 

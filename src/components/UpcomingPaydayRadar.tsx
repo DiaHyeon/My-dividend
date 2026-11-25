@@ -9,6 +9,7 @@ import { CalmText } from './ui/CalmText';
 import { CapsuleButton } from './ui/CapsuleButton';
 import { HardShadow } from './ui/HardShadow';
 import { colors, chartColors, radii } from '../theme/tokens';
+import { useTranslation } from '../i18n';
 
 export interface UpcomingSchedule {
   scheduleId?: string;
@@ -51,6 +52,7 @@ export const UpcomingPaydayRadar: React.FC<UpcomingPaydayRadarProps> = React.mem
   onSelectSchedule,
   onConfirmPayment,
 }) => {
+  const { t } = useTranslation();
   if (upcomingList.length > 0) {
     return (
       <View style={styles.outerContainer}>
@@ -58,20 +60,20 @@ export const UpcomingPaydayRadar: React.FC<UpcomingPaydayRadarProps> = React.mem
           <View style={styles.radarHeaderRow}>
             <View style={styles.radarBadge}>
               <Ionicons name="notifications" size={12} color={colors.ink} />
-              <CalmText variant="bodyBold" size={12} color={colors.ink}>เรดาร์เงินปันผลเร็วๆ นี้</CalmText>
+              <CalmText variant="bodyBold" size={12} color={colors.ink}>{t('radar.title')}</CalmText>
             </View>
-            <CalmText variant="monoRegular" size={11} color={colors.muted}>{upcomingList.length} รายการใน 30 วัน</CalmText>
+            <CalmText variant="monoRegular" size={11} color={colors.muted}>{t('radar.countIn30Days', { count: upcomingList.length })}</CalmText>
           </View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.radarScroll}>
             {upcomingList.map((item, idx) => {
               const daysText =
                 item.diffDays === 0
-                  ? 'วันนี้'
+                  ? t('radar.today')
                   : item.diffDays === 1
-                  ? 'พรุ่งนี้'
+                  ? t('radar.tomorrow')
                   : item.diffDays < 0
-                  ? `ผ่านมา ${Math.abs(item.diffDays)} วัน`
-                  : `อีก ${item.diffDays} วัน`;
+                  ? t('radar.daysAgo', { days: Math.abs(item.diffDays) })
+                  : t('radar.inDays', { days: item.diffDays });
 
               const isPayEvent = item.typeLabel === 'PAY';
               const canConfirmPayment =
@@ -91,11 +93,11 @@ export const UpcomingPaydayRadar: React.FC<UpcomingPaydayRadarProps> = React.mem
                       
                       {/* Distinct Event Badges */}
                       {item.isSpecial ? (
-                        <Pill kind="dashed" size="sm" label="✨ พิเศษ" />
+                        <Pill kind="dashed" size="sm" label={t('radar.specialPill')} />
                       ) : isPayEvent ? (
-                        <Pill kind="ink" size="sm" label="เงินเข้า" />
+                        <Pill kind="ink" size="sm" label={t('radar.payPill')} />
                       ) : (
-                        <Pill kind="outline" size="sm" label="วัน XD" />
+                        <Pill kind="outline" size="sm" label={t('radar.xdPill')} />
                       )}
                     </View>
 
@@ -130,7 +132,7 @@ export const UpcomingPaydayRadar: React.FC<UpcomingPaydayRadarProps> = React.mem
                           <CapsuleButton
                             variant="surface"
                             icon={<Ionicons name="checkmark" size={12} color={colors.ink} />}
-                            label="เงินเข้าแล้ว"
+                            label={t('radar.confirmedBtn')}
                             onPress={() => onConfirmPayment?.(item)}
                             style={styles.confirmPayBtn}
                           />
@@ -152,7 +154,7 @@ export const UpcomingPaydayRadar: React.FC<UpcomingPaydayRadarProps> = React.mem
       <View style={styles.radarEmptyBar}>
         <Ionicons name="time-outline" size={14} color={colors.muted} />
         <CalmText variant="monoRegular" size={11} color={colors.muted}>
-          ไม่มีรายการใน 30 วันนี้ • ถัดไป:{' '}
+          {t('radar.emptyBar')}{' '}
           <CalmText variant="mono" size={11} color={colors.ink}>{fallbackClosest.symbol}</CalmText>
           {' '}({fallbackClosest.daysText} • {formatMoney(fallbackClosest.amount)})
         </CalmText>

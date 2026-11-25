@@ -23,6 +23,7 @@ import { portfolioEvents } from '../services/eventService';
 import { saveTransactionCurrencyMeta, resolveIsUSStock } from '../services/currencyService';
 import { colors, borderWidth, radii, fonts } from '../theme/tokens';
 import { DashedDivider } from './ui/DashedDivider';
+import { useTranslation } from '../i18n';
 
 interface SellAssetModalProps {
   visible: boolean;
@@ -41,6 +42,7 @@ export const SellAssetModal: React.FC<SellAssetModalProps> = ({
   onSuccess,
   exchangeRate = 34.00,
 }) => {
+  const { t } = useTranslation();
   const [sellShares, setSellShares] = useState('');
   const [sellPrice, setSellPrice] = useState('');
   const [txDate, setTxDate] = useState(getLocalDateString());
@@ -61,8 +63,8 @@ export const SellAssetModal: React.FC<SellAssetModalProps> = ({
         })
       : false);
 
-  const unitLabel = isCash ? 'บาท' : isFund ? 'หน่วย' : 'หุ้น';
-  const actionTitle = isCash ? 'ถอน' : 'ขาย';
+  const unitLabel = isCash ? t('common.baht') : isFund ? t('common.units') : t('common.shares');
+  const actionTitle = isCash ? t('sellAsset.actionWithdraw') : t('sellAsset.actionSell');
 
   const rate = exchangeRate > 0 ? exchangeRate : 34.00;
   const maxShares = Number(asset?.net_shares) || 0;
@@ -133,20 +135,25 @@ export const SellAssetModal: React.FC<SellAssetModalProps> = ({
 
   const handleConfirm = async () => {
     if (parsedShares <= 0) {
-      Alert.alert('ข้อมูลไม่ถูกต้อง', `กรุณาระบุจำนวนที่ต้องการ${actionTitle}ที่มากกว่า 0`);
+      Alert.alert(t('common.invalidData'), t('sellAsset.errInvalidQty', { action: actionTitle }));
       return;
     }
 
     if (isOverMax) {
       Alert.alert(
-        'ยอดไม่ถูกต้อง',
-        `จำนวนที่ต้องการ${actionTitle} (${parsedShares.toLocaleString()} ${unitLabel}) เกินกว่ายอดที่มีอยู่จริง (${maxShares.toLocaleString()} ${unitLabel})`
+        t('sellAsset.errOverMaxTitle'),
+        t('sellAsset.errOverMaxMsg', {
+          action: actionTitle,
+          qty: parsedShares.toLocaleString(),
+          unit: unitLabel,
+          max: maxShares.toLocaleString(),
+        })
       );
       return;
     }
 
     if (!isCash && rawPrice <= 0) {
-      Alert.alert('ข้อมูลไม่ถูกต้อง', 'กรุณาระบุราคาต่อหน่วยที่ถูกต้อง');
+      Alert.alert(t('common.invalidData'), t('sellAsset.errInvalidPrice'));
       return;
     }
 
@@ -185,7 +192,7 @@ export const SellAssetModal: React.FC<SellAssetModalProps> = ({
       }
 
       if (txError) {
-        throw new Error(txError.message || `ไม่สามารถบันทึกรายการ${actionTitle}ได้`);
+        throw new Error(txError.message || t('sellAsset.errSaveFailed', { action: actionTitle }));
       }
 
       // บันทึก Metadata สกุลเงิน USD
@@ -206,16 +213,16 @@ export const SellAssetModal: React.FC<SellAssetModalProps> = ({
 
       portfolioEvents.emitRefresh();
       Alert.alert(
-        'สำเร็จ',
+        t('common.success'),
         isFullExit
-          ? `บันทึกรายการ${actionTitle} ${asset.symbol} ทั้งหมดเรียบร้อยแล้ว (นำออกจากพอร์ตอัตโนมัติ)`
-          : `บันทึกรายการ${actionTitle} ${parsedShares.toLocaleString()} ${unitLabel} เรียบร้อยแล้ว`
+          ? t('sellAsset.successFullExit', { action: actionTitle, symbol: asset.symbol })
+          : t('sellAsset.successPartial', { action: actionTitle, qty: parsedShares.toLocaleString(), unit: unitLabel })
       );
 
       onSuccess();
       onClose();
     } catch (err: any) {
-      Alert.alert('เกิดข้อผิดพลาด', err.message || `ไม่สามารถบันทึกรายการ${actionTitle}ได้`);
+      Alert.alert(t('common.error'), err.message || t('sellAsset.errSaveFailed', { action: actionTitle }));
     } finally {
       setIsSubmitting(false);
     }
@@ -246,7 +253,9 @@ export const SellAssetModal: React.FC<SellAssetModalProps> = ({
                 )}
               </View>
               <Text style={styles.sheetSubtitle}>
-                {isCash ? 'ถอนเงินต้นออกจากบัญชี' : `บันทึกการขาย${isFund ? 'กองทุน' : 'หุ้น'}เพื่อลดสัดส่วนพอร์ต`}
+                {isCash
+                  ? t('sellAsset.subtitleCash')
+                  : t('sellAsset.subtitleInvest', { type: isFund ? t('sparkline.fundBadge') : t('sparkline.stockBadge') })}
               </Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeButton} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
@@ -259,14 +268,14 @@ export const SellAssetModal: React.FC<SellAssetModalProps> = ({
             {/* Holdings Info Banner */}
             <View style={styles.infoBanner}>
               <View style={styles.infoCol}>
-                <Text style={styles.infoLabel}>ถืออยู่ปัจจุบัน</Text>
+                <Text style={styles.infoLabel}>{t('sellAsset.currentHolding')}</Text>
                 <Text style={styles.infoValue}>
                   {maxShares.toLocaleString('th-TH', { maximumFractionDigits: 4 })} {unitLabel}
                 </Text>
               </View>
               {!isCash && (
                 <View style={[styles.infoCol, styles.infoColBorder]}>
-                  <Text style={styles.infoLabel}>ต้นทุนเฉลี่ยเดิม</Text>
+                  <Text style={styles.infoLabel}>{t('sellAsset.prevAvgCost')}</Text>
                   <Text style={styles.infoValue}>
                     ฿{avgCostTHB.toFixed(2)}
                     {isUS && ` ($${(avgCostTHB / rate).toFixed(2)})`}
@@ -279,10 +288,10 @@ export const SellAssetModal: React.FC<SellAssetModalProps> = ({
             <View style={styles.inputGroup}>
               <View style={styles.labelRow}>
                 <Text style={styles.inputLabel}>
-                  จำนวนที่ต้องการ{actionTitle} ({unitLabel})
+                  {t('sellAsset.amountToAction', { action: actionTitle, unit: unitLabel })}
                 </Text>
                 {isOverMax && (
-                  <Text style={styles.errorHint}>⚠️ เกินจำนวนที่มี ({maxShares.toLocaleString()})</Text>
+                  <Text style={styles.errorHint}>{t('sellAsset.overMaxHint', { max: maxShares.toLocaleString() })}</Text>
                 )}
               </View>
               <TextInput
@@ -306,7 +315,7 @@ export const SellAssetModal: React.FC<SellAssetModalProps> = ({
                   <Text style={styles.presetPillText}>75%</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={[styles.presetPill, styles.presetPillAll]} onPress={() => handlePreset(1.0)}>
-                  <Text style={styles.presetPillAllText}>ทั้งหมด</Text>
+                  <Text style={styles.presetPillAllText}>{t('sellAsset.presetAll')}</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -316,7 +325,11 @@ export const SellAssetModal: React.FC<SellAssetModalProps> = ({
               <View style={styles.inputGroup}>
                 <View style={styles.labelRow}>
                   <Text style={styles.inputLabel}>
-                    ราคาที่{actionTitle}ต่อ{unitLabel} ({currencyMode === 'USD' ? 'USD $' : '฿'})
+                    {t('sellAsset.pricePerUnit', {
+                      action: actionTitle,
+                      unit: unitLabel,
+                      curr: currencyMode === 'USD' ? 'USD $' : '฿',
+                    })}
                   </Text>
                   {isUS && (
                     <View style={styles.currencyToggleBox}>
@@ -352,8 +365,8 @@ export const SellAssetModal: React.FC<SellAssetModalProps> = ({
                 {isUS && rawPrice > 0 && (
                   <Text style={styles.currencyHelperText}>
                     {currencyMode === 'USD'
-                      ? `≈ ฿${effectivePriceTHB.toFixed(2)} (อัตราแลกเปลี่ยน ฿${rate.toFixed(2)}/$)`
-                      : `≈ $${priceUSD.toFixed(2)} USD`}
+                      ? t('sellAsset.fxRateHintUsd', { thb: effectivePriceTHB.toFixed(2), rate: rate.toFixed(2) })
+                      : t('sellAsset.fxRateHintThb', { usd: priceUSD.toFixed(2) })}
                   </Text>
                 )}
               </View>
@@ -361,28 +374,28 @@ export const SellAssetModal: React.FC<SellAssetModalProps> = ({
 
             {/* Input 3: วันที่ทำรายการ */}
             <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>วันที่ทำรายการ</Text>
+              <Text style={styles.inputLabel}>{t('sellAsset.txDateLabel')}</Text>
               <TouchableOpacity
                 style={styles.datePickerButton}
                 onPress={() => setIsCalendarVisible(true)}
                 activeOpacity={0.7}
               >
                 <Ionicons name="calendar-outline" size={18} color={colors.ink} />
-                <Text style={styles.datePickerText}>{txDate || 'เลือกวันที่'}</Text>
+                <Text style={styles.datePickerText}>{txDate || t('sellAsset.selectDatePlaceholder')}</Text>
               </TouchableOpacity>
             </View>
 
             {/* Summary Preview Box */}
             <View style={styles.summaryCard}>
               <View style={styles.summaryRow}>
-                <Text style={styles.summaryLabel}>มูลค่าที่ได้รับกลับมา</Text>
+                <Text style={styles.summaryLabel}>{t('sellAsset.proceedsLabel')}</Text>
                 <Text style={styles.summaryValueHighlight}>
                   ฿{totalProceedsTHB.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   {isUS && ` ($${totalProceedsUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`}
                 </Text>
               </View>
               <View style={styles.summaryRow}>
-                <Text style={styles.summaryLabel}>คงเหลือหลัง{actionTitle}</Text>
+                <Text style={styles.summaryLabel}>{t('sellAsset.remainingLabel', { action: actionTitle })}</Text>
                 <Text style={styles.summaryValue}>
                   {remainingShares.toLocaleString('th-TH', { maximumFractionDigits: 4 })} {unitLabel}
                 </Text>
@@ -391,7 +404,7 @@ export const SellAssetModal: React.FC<SellAssetModalProps> = ({
                 <View style={styles.fullExitNotice}>
                   <Ionicons name="information-circle" size={14} color={colors.ink} />
                   <Text style={styles.fullExitNoticeText}>
-                    {actionTitle}ทั้งหมด: ระบบจะนำสินทรัพย์ออกจากพอร์ตให้อัตโนมัติ
+                    {t('sellAsset.fullExitNotice', { action: actionTitle })}
                   </Text>
                 </View>
               )}
@@ -400,7 +413,7 @@ export const SellAssetModal: React.FC<SellAssetModalProps> = ({
             {/* Action Buttons */}
             <View style={styles.actionRow}>
               <TouchableOpacity style={styles.cancelBtn} onPress={onClose} disabled={isSubmitting}>
-                <Text style={styles.cancelBtnText}>ยกเลิก</Text>
+                <Text style={styles.cancelBtnText}>{t('common.cancel')}</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -417,7 +430,7 @@ export const SellAssetModal: React.FC<SellAssetModalProps> = ({
                 ) : (
                   <>
                     <Ionicons name="checkmark-sharp" size={18} color={colors.accent} />
-                    <Text style={styles.confirmBtnText}>ยืนยันการ{actionTitle}</Text>
+                    <Text style={styles.confirmBtnText}>{t('sellAsset.confirmActionBtn', { action: actionTitle })}</Text>
                   </>
                 )}
               </TouchableOpacity>
@@ -430,7 +443,7 @@ export const SellAssetModal: React.FC<SellAssetModalProps> = ({
         visible={isCalendarVisible}
         target="date"
         currentDate={txDate}
-        title={`เลือกวันที่${actionTitle}`}
+        title={t('sellAsset.calendarTitle', { action: actionTitle })}
         onClose={() => setIsCalendarVisible(false)}
         onSelectDate={(iso) => setTxDate(iso)}
       />

@@ -7,6 +7,7 @@ import { getLocalDateString } from '../utils/dateUtils';
 import { supabase } from '../lib/supabase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { invokeStockProxy } from './proxyClient';
+import { translate, getLanguage } from '../i18n/core';
 
 export const FUNDS_CATALOG_SYNC_KEY = '@mydividend_last_funds_catalog_sync';
 export const FUNDS_SYNC_INTERVAL_DAYS = 30;
@@ -48,7 +49,7 @@ export function detectFundClass(symbol: string, name?: string): FundClassMeta {
     return {
       type: 'TAX_SAVING',
       tokenText: 'SSF',
-      label: 'ลดหย่อนภาษี',
+      label: translate('services.fundClassTaxSaving'),
       tokenColor: '#7C3AED',
       tokenBg: '#F5F3FF',
       tokenBorder: '#DDD6FE',
@@ -59,7 +60,7 @@ export function detectFundClass(symbol: string, name?: string): FundClassMeta {
     return {
       type: 'TAX_SAVING',
       tokenText: 'RMF',
-      label: 'ลดหย่อนภาษี',
+      label: translate('services.fundClassTaxSaving'),
       tokenColor: '#7C3AED',
       tokenBg: '#F5F3FF',
       tokenBorder: '#DDD6FE',
@@ -70,7 +71,7 @@ export function detectFundClass(symbol: string, name?: string): FundClassMeta {
     return {
       type: 'TAX_SAVING',
       tokenText: 'TESG',
-      label: 'ลดหย่อนภาษี',
+      label: translate('services.fundClassTaxSaving'),
       tokenColor: '#7C3AED',
       tokenBg: '#F5F3FF',
       tokenBorder: '#DDD6FE',
@@ -96,7 +97,7 @@ export function detectFundClass(symbol: string, name?: string): FundClassMeta {
     return {
       type: 'DIVIDEND',
       tokenText: 'D',
-      label: 'ปันผล',
+      label: translate('services.fundClassDividend'),
       tokenColor: '#B45309', // Deep Gold Amber
       tokenBg: '#FEF3C7',    // Warm light amber
       tokenBorder: '#F59E0B',// Vivid Gold
@@ -117,7 +118,7 @@ export function detectFundClass(symbol: string, name?: string): FundClassMeta {
     return {
       type: 'AUTO_REDEEM',
       tokenText: 'R',
-      label: 'รับซื้อคืน',
+      label: translate('services.fundClassAutoRedeem'),
       tokenColor: '#2563EB',
       tokenBg: '#EFF6FF',
       tokenBorder: '#93C5FD',
@@ -139,7 +140,7 @@ export function detectFundClass(symbol: string, name?: string): FundClassMeta {
     return {
       type: 'ACCUMULATION',
       tokenText: 'A',
-      label: 'สะสมมูลค่า',
+      label: translate('services.fundClassAccum'),
       tokenColor: '#64748B', // Cool slate gray
       tokenBg: '#F1F5F9',
       tokenBorder: '#CBD5E1',
@@ -151,7 +152,7 @@ export function detectFundClass(symbol: string, name?: string): FundClassMeta {
   return {
     type: 'GENERAL',
     tokenText: 'F',
-    label: 'ทั่วไป',
+    label: translate('services.fundClassGeneral'),
     tokenColor: '#8B5CF6',
     tokenBg: '#F3E8FF',
     tokenBorder: '#DDD6FE',
@@ -673,11 +674,12 @@ export async function searchThaiFunds(query: string): Promise<FundSuggestion[]> 
       .limit(15);
 
     if (!error && Array.isArray(data) && data.length > 0) {
+      const lang = getLanguage();
       const mapped: FundSuggestion[] = data.map((d: any) => ({
         symbol: d.symbol,
         rawSymbol: d.symbol,
-        name: d.name_th || d.name_en || d.symbol,
-        amc: d.amc_name || 'กองทุนรวมไทย',
+        name: (lang === 'en' ? (d.name_en || d.name_th) : (d.name_th || d.name_en)) || d.symbol,
+        amc: d.amc_name || translate('services.thaiFundDefaultAmc'),
         exchange: d.exchange || 'FUNDS',
         market: 'TH' as const,
         currency: 'THB' as const,
@@ -746,9 +748,9 @@ export async function searchThaiFunds(query: string): Promise<FundSuggestion[]> 
           {
             symbol: cleanUpper,
             rawSymbol: cleanUpper,
-            name: `ดึงข้อมูล NAV ของ "${clean}" จาก ก.ล.ต.`,
-            amc: 'กองทุนรวมไทย',
-            exchange: 'ก.ล.ต.',
+            name: translate('services.fundFetchSec', { symbol: clean }),
+            amc: translate('services.thaiFundDefaultAmc'),
+            exchange: translate('services.secExchange'),
             market: 'TH',
             currency: 'THB',
           },
@@ -931,7 +933,7 @@ export async function fetchFundDividendAnalysis(
       latestDpu: 0,
       annualProjectedDpu: 0,
       frequency: 0,
-      frequencyLabel: 'ไม่มีประวัติปันผล',
+      frequencyLabel: translate('services.freqNoHistory'),
       lastXdDate: null,
       projectedNextXdDates: [],
       rawHistory: [],
@@ -968,10 +970,10 @@ export async function fetchFundDividendAnalysis(
   const freq = items.length >= 4 ? 4 : (items.length >= 2 ? 2 : 1);
   const freqLabel =
     freq === 4
-      ? 'ทุกไตรมาส (Quarterly)'
+      ? translate('services.freqQuarterly')
       : freq === 2
-      ? 'ปีละ 2 ครั้ง (Semi-Annual)'
-      : 'ปีละครั้ง (Annual)';
+      ? translate('services.freqSemiAnnual')
+      : translate('services.freqAnnual');
   const annualProjectedDpu = Number((latestDpu * freq).toFixed(4));
 
   // Generate projected next dates

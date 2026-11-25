@@ -7,11 +7,6 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#131E30"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.mydividend.portfolio"
@@ -20,11 +15,6 @@
       "package": "app.mydividend.portfolio",
       "versionCode": 9,
       "allowBackup": false,
-      "splash": {
-        "image": "./assets/splash-icon.png",
-        "resizeMode": "contain",
-        "backgroundColor": "#131E30"
-      },
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#131E30"
@@ -43,6 +33,7 @@
         {
           "backgroundColor": "#131E30",
           "image": "./assets/splash-icon.png",
+          "resizeMode": "contain",
           "dark": {
             "image": "./assets/splash-icon.png",
             "backgroundColor": "#131E30"
@@ -66,7 +57,8 @@
             "extraProguardRules": "-keep class com.facebook.react.** { *; }\n-keep class com.facebook.hermes.** { *; }"
           }
         }
-      ]
+      ],
+      "expo-status-bar"
     ],
     "web": {
       "favicon": "./assets/favicon.png"

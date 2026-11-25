@@ -4,6 +4,7 @@ import Constants, { ExecutionEnvironment } from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../lib/supabase';
 import { getLocalDateString } from '../utils/dateUtils';
+import { translate } from '../i18n/core';
 
 /**
  * Checks whether the app is running inside the Expo Go client app.
@@ -79,14 +80,14 @@ export async function requestNotificationPermissions(showPromptIfDenied: boolean
       if (!hasShown) {
         await AsyncStorage.setItem(GUIDANCE_KEY, 'true');
         Alert.alert(
-          '✦ เปิดการแจ้งเตือนวัน XD',
-          'เพื่อให้ระบบสามารถแจ้งเตือนล่วงหน้า 1 วันตอน 08:30 น. ก่อนวันขึ้นเครื่องหมายเงินปันผล กรุณาอนุญาตการแจ้งเตือนในการตั้งค่าตัวเครื่อง (และเลือกการใช้แบตเตอรี่เป็น "ไม่จำกัด" เพื่อความแม่นยำ)',
+          translate('notifications.permTitle'),
+          translate('notifications.permBody'),
           [
-            { text: 'ไว้ทีหลัง', style: 'cancel' },
+            { text: translate('notifications.permLater'), style: 'cancel' },
             {
-              text: 'ไปที่การตั้งค่า',
+              text: translate('notifications.permOpenSettings'),
               onPress: () => {
-                Linking.openSettings().catch(() => {});
+                Linking.openSettings().catch(() => { });
               },
             },
           ]
@@ -130,8 +131,8 @@ export async function scheduleXdReminder(
     reminderDate.setDate(reminderDate.getDate() - 1);
     reminderDate.setHours(8, 30, 0, 0);
 
-    const title = 'แจ้งเตือนวัน XD';
-    const body = `✦ [${symbol}] ขึ้นเครื่องหมาย XD พรุ่งนี้! ถือหุ้นไว้เพื่อรับสิทธิเงินปันผล`;
+    const title = translate('notifications.xdTitle');
+    const body = translate('notifications.xdBody', { symbol });
 
     if (Platform.OS === 'web') {
       console.log(`[Notification Service Web] Scheduled XD reminder: ${body} for ${reminderDate.toLocaleString('th-TH')}`);
@@ -171,7 +172,7 @@ export async function scheduleXdReminder(
     });
 
     console.log(`Scheduled XD notification [${notificationId}] for ${symbol} at ${triggerDate.toISOString()}`);
-    
+
     // Save to local registry for cancellation tracking
     await saveScheduledReminder(notificationId, symbol, xdDateString);
 
@@ -297,7 +298,7 @@ export async function cleanOrphanedReminders(activeHoldings: { symbol: string; n
 
     const remaining = list.filter((r) => activeSymbols.has(r.symbol.toUpperCase()));
     await AsyncStorage.setItem(SCHEDULED_REMINDERS_STORAGE_KEY, JSON.stringify(remaining));
-    
+
     if (orphaned.length > 0) {
       console.log(`[Notification Service] Cleaned up ${orphaned.length} orphaned notification(s)`);
     }
@@ -374,8 +375,8 @@ export async function sendTestNotificationNow(delaySeconds: number = 3): Promise
     await initNotificationChannel();
     await requestNotificationPermissions();
 
-    const title = '✦ ทดสอบการแจ้งเตือน XD Reminders';
-    const body = 'ระบบแจ้งเตือนวันขึ้นเครื่องหมายเงินปันผลของ My dividend พร้อมทำงานเรียบร้อยแล้ว!';
+    const title = translate('notifications.testTitle');
+    const body = translate('notifications.testBody');
 
     const notificationId = await Notifications.scheduleNotificationAsync({
       content: {

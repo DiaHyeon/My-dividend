@@ -25,6 +25,7 @@ import {
 import { portfolioEvents } from '../services/eventService';
 import { colors, borderWidth, radii, fonts } from '../theme/tokens';
 import { DashedDivider } from './ui/DashedDivider';
+import { useTranslation } from '../i18n';
 
 interface ImportCsvModalProps {
   visible: boolean;
@@ -37,6 +38,7 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
   onClose,
   onSuccess,
 }) => {
+  const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<'FILE' | 'PASTE'>('FILE');
   const [fileName, setFileName] = useState<string | null>(null);
   const [csvText, setCsvText] = useState<string>('');
@@ -107,11 +109,11 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
           setCsvText(content);
           handleProcessText(content);
         } else {
-          Alert.alert('ไฟล์ว่างเปล่า', 'ไม่พบข้อมูลในไฟล์ที่เลือก');
+          Alert.alert(t('importCsv.errEmptyFileTitle'), t('importCsv.errEmptyFileMsg'));
         }
       }
     } catch (err: any) {
-      Alert.alert('เลือกไฟล์ไม่สำเร็จ', err.message || 'ไม่สามารถเปิดไฟล์ได้');
+      Alert.alert(t('importCsv.errPickFailedTitle'), err.message || t('importCsv.errPickFailedMsg'));
     } finally {
       setIsProcessingFile(false);
     }
@@ -138,7 +140,7 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
 
   const handleExecuteImport = async () => {
     if (!parseResult || parseResult.validRows.length === 0) {
-      Alert.alert('ไม่มีข้อมูลที่ถูกต้อง', 'กรุณาตรวจสอบรูปแบบไฟล์ CSV อีกครั้ง');
+      Alert.alert(t('importCsv.errNoValidTitle'), t('importCsv.errNoValidMsg'));
       return;
     }
 
@@ -157,7 +159,7 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
       portfolioEvents.emitRefresh();
       onSuccess();
     } catch (err: any) {
-      Alert.alert('นำเข้าล้มเหลว', err.message || 'เกิดข้อผิดพลาดในการนำเข้าข้อมูล');
+      Alert.alert(t('importCsv.errImportTitle'), err.message || t('importCsv.errImportMsg'));
     } finally {
       setIsImporting(false);
     }
@@ -182,9 +184,9 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
                 <Ionicons name="cloud-upload-outline" size={20} color="#1F7A52" />
               </View>
               <View>
-                <Text style={styles.title}>นำเข้าสินทรัพย์ด้วย CSV</Text>
+                <Text style={styles.title}>{t('importCsv.title')}</Text>
                 <Text style={styles.subtitle}>
-                  พอร์ต Streaming, Dime, InnovestX หรือไฟล์ CSV
+                  {t('importCsv.subtitle')}
                 </Text>
               </View>
             </View>
@@ -204,13 +206,13 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
           {importSummary ? (
             <View style={styles.summaryContainer}>
               <View style={styles.successIconCircle}>
-                <Ionicons name="checkmark-circle" size={54} color="#10B981" />
+                <Ionicons name="checkmark-circle" size={54} color={colors.gainOnLight} />
               </View>
-              <Text style={styles.summaryTitle}>นำเข้าสินทรัพย์เรียบร้อยแล้ว!</Text>
+              <Text style={styles.summaryTitle}>{t('importCsv.successTitle')}</Text>
               <Text style={styles.summarySubtitle}>
-                บันทึกเข้าพอร์ตสำเร็จ {importSummary.successCount} รายการ
+                {t('importCsv.successSub', { success: importSummary.successCount })}
                 {importSummary.failedCount > 0
-                  ? ` (ไม่สำเร็จ ${importSummary.failedCount} รายการ)`
+                  ? t('importCsv.successFailedSuffix', { failed: importSummary.failedCount })
                   : ''}
               </Text>
 
@@ -219,7 +221,7 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
                   <Text style={styles.summaryStatValue}>
                     {importSummary.successCount}
                   </Text>
-                  <Text style={styles.summaryStatLabel}>สำเร็จ</Text>
+                  <Text style={styles.summaryStatLabel}>{t('importCsv.statSuccess')}</Text>
                 </View>
                 <View style={styles.summaryStatBox}>
                   <Text
@@ -230,13 +232,13 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
                   >
                     {importSummary.failedCount}
                   </Text>
-                  <Text style={styles.summaryStatLabel}>ข้อผิดพลาด</Text>
+                  <Text style={styles.summaryStatLabel}>{t('importCsv.statFailed')}</Text>
                 </View>
               </View>
 
               {importSummary.errors.length > 0 && (
                 <View style={styles.errorLogsBox}>
-                  <Text style={styles.errorLogsTitle}>รายการที่ผิดพลาด:</Text>
+                  <Text style={styles.errorLogsTitle}>{t('importCsv.errorLogsTitle')}</Text>
                   {importSummary.errors.map((err, idx) => (
                     <Text key={idx} style={styles.errorLogText}>
                       • {err}
@@ -250,7 +252,7 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
                 onPress={handleClose}
                 activeOpacity={0.8}
               >
-                <Text style={styles.primaryButtonText}>เสร็จสิ้น (ไปดูที่พอร์ต)</Text>
+                <Text style={styles.primaryButtonText}>{t('importCsv.doneBtn')}</Text>
               </TouchableOpacity>
             </View>
           ) : (
@@ -278,7 +280,7 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
                       activeTab === 'FILE' && styles.tabButtonTextActive,
                     ]}
                   >
-                    เลือกไฟล์ CSV
+                    {t('importCsv.tabFile')}
                   </Text>
                 </TouchableOpacity>
 
@@ -299,7 +301,7 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
                       activeTab === 'PASTE' && styles.tabButtonTextActive,
                     ]}
                   >
-                    วางข้อความ CSV
+                    {t('importCsv.tabPaste')}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -312,7 +314,7 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
                   activeOpacity={0.7}
                 >
                   <Ionicons name="information-circle-outline" size={15} color="#1F7A52" />
-                  <Text style={styles.helperChipText}>รูปแบบหัวคอลัมน์</Text>
+                  <Text style={styles.helperChipText}>{t('importCsv.guideBtn')}</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -322,7 +324,7 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
                 >
                   <Ionicons name="download-outline" size={15} color="#1F7A52" />
                   <Text style={[styles.helperChipText, { color: '#1F7A52' }]}>
-                    ดาวน์โหลด Template ตัวอย่าง
+                    {t('importCsv.downloadTemplateBtn')}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -330,24 +332,24 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
               {/* Template Guide Collapsible */}
               {showTemplateGuide && (
                 <View style={styles.templateGuideCard}>
-                  <Text style={styles.guideTitle}>คอลัมน์ที่รองรับในไฟล์ CSV:</Text>
+                  <Text style={styles.guideTitle}>{t('importCsv.guideTitle')}</Text>
                   <Text style={styles.guideItem}>
-                    • <Text style={styles.guideCode}>symbol</Text> (จำเป็น): ชื่อย่อหุ้น, กองทุน หรือบัญชีเงินฝาก
+                    • <Text style={styles.guideCode}>symbol</Text> {t('importCsv.guideSymbolDesc')}
                   </Text>
                   <Text style={styles.guideItem}>
-                    • <Text style={styles.guideCode}>shares</Text> (จำเป็น): จำนวนหุ้น หรือยอดเงินฝาก
+                    • <Text style={styles.guideCode}>shares</Text> {t('importCsv.guideSharesDesc')}
                   </Text>
                   <Text style={styles.guideItem}>
-                    • <Text style={styles.guideCode}>cost_price</Text>: ราคาต้นทุนต่อหน่วย (เงินฝากใส่ 1.0)
+                    • <Text style={styles.guideCode}>cost_price</Text>: {t('importCsv.guideCostDesc')}
                   </Text>
                   <Text style={styles.guideItem}>
-                    • <Text style={styles.guideCode}>asset_type</Text>: STOCKS, FUNDS หรือ CASH (ตรวจจับให้อัตโนมัติ)
+                    • <Text style={styles.guideCode}>asset_type</Text>: {t('importCsv.guideTypeDesc')}
                   </Text>
                   <Text style={styles.guideItem}>
-                    • <Text style={styles.guideCode}>currency</Text>: THB หรือ USD (ค่าเริ่มต้น THB)
+                    • <Text style={styles.guideCode}>currency</Text>: {t('importCsv.guideCurrencyDesc')}
                   </Text>
                   <Text style={styles.guideItem}>
-                    • <Text style={styles.guideCode}>transaction_date</Text>: วันที่ซื้อ (YYYY-MM-DD)
+                    • <Text style={styles.guideCode}>transaction_date</Text>: {t('importCsv.guideDateDesc')}
                   </Text>
                 </View>
               )}
@@ -367,26 +369,26 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
                     {isProcessingFile ? (
                       <View style={styles.dropzoneContent}>
                         <ActivityIndicator size="small" color="#4338CA" />
-                        <Text style={styles.dropzoneTitle}>กำลังอ่านไฟล์...</Text>
+                        <Text style={styles.dropzoneTitle}>{t('importCsv.readingFile')}</Text>
                       </View>
                     ) : fileName ? (
                       <View style={styles.dropzoneContent}>
                         <View style={styles.fileIconBadge}>
-                          <Ionicons name="checkmark-circle" size={28} color="#10B981" />
+                          <Ionicons name="checkmark-circle" size={28} color={colors.gainOnLight} />
                         </View>
                         <Text style={styles.fileNameText} numberOfLines={1}>
                           {fileName}
                         </Text>
-                        <Text style={styles.fileChangeHint}>แตะเพื่อเปลี่ยนไฟล์ใหม่</Text>
+                        <Text style={styles.fileChangeHint}>{t('importCsv.changeFileHint')}</Text>
                       </View>
                     ) : (
                       <View style={styles.dropzoneContent}>
                         <View style={styles.uploadIconBadge}>
                           <Ionicons name="cloud-upload-outline" size={28} color="#1F7A52" />
                         </View>
-                        <Text style={styles.dropzoneTitle}>แตะเพื่อเลือกไฟล์ CSV</Text>
+                        <Text style={styles.dropzoneTitle}>{t('importCsv.pickFileTitle')}</Text>
                         <Text style={styles.dropzoneSub}>
-                          รองรับ .csv, .txt หรือไฟล์ Export จากโบรกเกอร์
+                          {t('importCsv.pickFileSub')}
                         </Text>
                       </View>
                     )}
@@ -399,7 +401,7 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
                 <View style={styles.pasteArea}>
                   <TextInput
                     style={styles.pasteInput}
-                    placeholder="วางข้อความ CSV ที่นี่ เช่น:&#10;symbol,shares,cost_price,currency&#10;PTT,1000,32.50,THB&#10;AAPL,10,185.00,USD"
+                    placeholder={t('importCsv.pastePlaceholder')}
                     placeholderTextColor="#94A3B8"
                     value={csvText}
                     onChangeText={(txt) => {
@@ -421,7 +423,7 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
                       }}
                     >
                       <Ionicons name="trash-outline" size={14} color="#EF4444" />
-                      <Text style={styles.clearTextBtnLabel}>ล้างข้อความ</Text>
+                      <Text style={styles.clearTextBtnLabel}>{t('importCsv.clearTextBtn')}</Text>
                     </TouchableOpacity>
                   )}
                 </View>
@@ -433,11 +435,11 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
                   {/* Status Pills */}
                   <View style={styles.previewHeaderRow}>
                     <Text style={styles.previewSectionTitle}>
-                      พรีวิวรายการที่จะนำเข้า ({parseResult.validRows.length} รายการ)
+                      {t('importCsv.previewTitle', { count: parseResult.validRows.length })}
                     </Text>
                     <View style={styles.badgeSuccess}>
                       <Text style={styles.badgeSuccessText}>
-                        ✓ พร้อมนำเข้า {parseResult.validRows.length}
+                        {t('importCsv.readyBadge', { count: parseResult.validRows.length })}
                       </Text>
                     </View>
                   </View>
@@ -448,17 +450,17 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
                       <View style={styles.issuesHeader}>
                         <Ionicons name="alert-circle" size={16} color="#D97706" />
                         <Text style={styles.issuesTitle}>
-                          พบข้อความแจ้งเตือน {parseResult.issues.length} จุด:
+                          {t('importCsv.issuesTitle', { count: parseResult.issues.length })}
                         </Text>
                       </View>
                       {parseResult.issues.slice(0, 3).map((issue, idx) => (
                         <Text key={idx} style={styles.issueText}>
-                          • แถวที่ {issue.rowNumber}: {issue.message}
+                          {t('importCsv.issueRowPrefix', { row: issue.rowNumber, msg: issue.message })}
                         </Text>
                       ))}
                       {parseResult.issues.length > 3 && (
                         <Text style={styles.issueTextMore}>
-                          + อีก {parseResult.issues.length - 3} ข้อความ...
+                          {t('importCsv.moreIssues', { count: parseResult.issues.length - 3 })}
                         </Text>
                       )}
                     </View>
@@ -487,10 +489,10 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
                               ]}
                             >
                               {row.asset_type === 'STOCKS'
-                                ? 'หุ้น'
+                                ? t('sparkline.stockBadge')
                                 : row.asset_type === 'FUNDS'
-                                ? 'กองทุน'
-                                : 'เงินฝาก'}
+                                ? t('sparkline.fundBadge')
+                                : t('sparkline.cashBadge')}
                             </Text>
                           </View>
                           {row.currency === 'USD' && (
@@ -506,10 +508,10 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
 
                       <View style={styles.previewRowRight}>
                         <Text style={styles.previewShares}>
-                          {row.shares.toLocaleString()} {row.asset_type === 'CASH' ? 'บาท' : 'หุ้น'}
+                          {row.shares.toLocaleString()} {row.asset_type === 'CASH' ? t('common.baht') : t('common.shares')}
                         </Text>
                         <Text style={styles.previewCost}>
-                          ต้นทุน @ {row.currency === 'USD' ? '$' : '฿'}
+                          {t('importCsv.costPrefix')}{row.currency === 'USD' ? '$' : '฿'}
                           {row.cost_price.toLocaleString()}
                         </Text>
                       </View>
@@ -518,7 +520,7 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
 
                   {parseResult.validRows.length > 6 && (
                     <Text style={styles.moreRowsNotice}>
-                      ... และอีก {parseResult.validRows.length - 6} รายการด้านล่าง
+                      {t('importCsv.moreRows', { count: parseResult.validRows.length - 6 })}
                     </Text>
                   )}
                 </View>
@@ -530,8 +532,7 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
                   <View style={styles.importingHeader}>
                     <ActivityIndicator size="small" color="#4338CA" />
                     <Text style={styles.importingTitle}>
-                      กำลังนำเข้า {importProgress.symbol}... ({importProgress.current} /{' '}
-                      {importProgress.total})
+                      {t('importCsv.importingTitle', { symbol: importProgress.symbol, current: importProgress.current, total: importProgress.total })}
                     </Text>
                   </View>
                   <View style={styles.progressBarTrack}>
@@ -547,7 +548,7 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
                     />
                   </View>
                   <Text style={styles.importingSub}>
-                    ระบบกำลังดึงราคาตลาดปิดล่าสุดและคำนวณรอบปันผลให้อัตโนมัติ
+                    {t('importCsv.importingSub')}
                   </Text>
                 </View>
               )}
@@ -562,7 +563,7 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
                 onPress={handleClose}
                 disabled={isImporting}
               >
-                <Text style={styles.cancelButtonText}>ยกเลิก</Text>
+                <Text style={styles.cancelButtonText}>{t('common.cancel')}</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -583,9 +584,9 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
                   <>
                     <Ionicons name="checkmark" size={18} color="#FFFFFF" />
                     <Text style={styles.confirmButtonText}>
-                      ยืนยันนำเข้า{' '}
+                      {t('importCsv.confirmImportBtn')}
                       {parseResult && parseResult.validRows.length > 0
-                        ? `(${parseResult.validRows.length} ตัว)`
+                        ? t('importCsv.confirmCountSuffix', { count: parseResult.validRows.length })
                         : ''}
                     </Text>
                   </>

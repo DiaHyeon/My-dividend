@@ -40,6 +40,7 @@ import { Pill } from '../components/ui/Pill';
 import { Card } from '../components/ui/Card';
 import { DashedDivider } from '../components/ui/DashedDivider';
 import { SheetFrame } from '../components/ui/SheetFrame';
+import { useTranslation, getShortMonthNames, formatDisplayDate } from '../i18n';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -60,26 +61,22 @@ interface EnrichedTransaction extends Transaction {
   currency?: 'THB' | 'USD';
 }
 
-const MONTH_NAMES = [
-  { key: 'ALL', label: 'ทุกเดือน' },
-  { key: '01', label: 'ม.ค.' },
-  { key: '02', label: 'ก.พ.' },
-  { key: '03', label: 'มี.ค.' },
-  { key: '04', label: 'เม.ย.' },
-  { key: '05', label: 'พ.ค.' },
-  { key: '06', label: 'มิ.ย.' },
-  { key: '07', label: 'ก.ค.' },
-  { key: '08', label: 'ส.ค.' },
-  { key: '09', label: 'ก.ย.' },
-  { key: '10', label: 'ต.ค.' },
-  { key: '11', label: 'พ.ย.' },
-  { key: '12', label: 'ธ.ค.' },
-];
-
 export const AssetsScreen: React.FC<AssetsScreenProps> = ({
   initialView = 'HOLDINGS',
   initialCategoryFilter = 'ALL',
 }) => {
+  const { language, t } = useTranslation();
+  const MONTH_NAMES = useMemo(() => {
+    const shortMonths = getShortMonthNames(language);
+    return [
+      { key: 'ALL', label: t('assetsScreen.allMonths') },
+      ...shortMonths.map((label, idx) => ({
+        key: String(idx + 1).padStart(2, '0'),
+        label,
+      })),
+    ];
+  }, [language, t]);
+
   const [viewMode, setViewMode] = useState<ViewMode>(initialView);
   const [assets, setAssets] = useState<AssetSummary[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -96,13 +93,13 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
 
   const sortShortLabel = useMemo(() => {
     switch (sortOption) {
-      case 'VALUE_DESC': return 'มูลค่า';
-      case 'PL_DESC': return 'กำไร';
-      case 'PL_ASC': return 'ขาดทุน';
-      case 'SYMBOL_ASC': return 'A-Z';
-      default: return 'มูลค่า';
+      case 'VALUE_DESC': return t('assetsScreen.sortValueShort');
+      case 'PL_DESC': return t('assetsScreen.sortGainShort');
+      case 'PL_ASC': return t('assetsScreen.sortLossShort');
+      case 'SYMBOL_ASC': return t('assetsScreen.sortAZShort');
+      default: return t('assetsScreen.sortValueShort');
     }
-  }, [sortOption]);
+  }, [sortOption, t]);
 
   useEffect(() => {
     if (initialView) {
@@ -134,7 +131,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
 
   const handleExportCsv = async () => {
     if (!assets || assets.length === 0) {
-      Alert.alert('ไม่มีข้อมูลพอร์ต', 'ยังไม่มีรายการสินทรัพย์ในพอร์ตให้ส่งออก');
+      Alert.alert(t('assetsScreen.noExportTitle'), t('assetsScreen.noExportMsg'));
       return;
     }
 
@@ -156,7 +153,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
       document.body.removeChild(link);
     } else {
       Share.share({
-        title: 'ส่งออกพอร์ต My Dividend',
+        title: t('assetsScreen.exportShareTitle'),
         message: csvData,
       });
     }
@@ -201,7 +198,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
       // 1.1 Sync daily prices if new day or forced by pull-to-refresh
       if (loadedAssets.length > 0) {
         try {
-          const pricesUpdated = await syncDailyPricesIfNeeded(loadedAssets, forceSync);
+          const pricesUpdated = await syncDailyPricesIfNeeded(loadedAssets, forceSync, 'ASSETS');
           if (pricesUpdated) {
             const { data: refreshedSummary, error: refreshedErr } = await supabase
               .from('view_asset_summary')
@@ -279,7 +276,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
       });
     } catch (err: any) {
       console.warn('AssetsScreen loadData catch:', err?.message || err);
-      notifyOffline('เชื่อมต่อไม่ได้ · แสดงข้อมูลล่าสุดในเครื่อง');
+      notifyOffline(t('offline.defaultNotice'));
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -288,7 +285,11 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
 
   useEffect(() => {
     loadData();
-    const unsubscribe = portfolioEvents.subscribe(() => {
+    const unsubscribe = portfolioEvents.subscribe((meta) => {
+      if (meta?.source === 'ASSETS') return;
+      if (meta?.forcePrices) {
+        setRefreshTrigger((prev) => prev + 1);
+      }
       loadData();
     });
     return unsubscribe;
@@ -441,33 +442,21 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
     return parentAsset?.currency === 'USD' || (assetType === 'STOCKS' && isKnownUSSymbol(symbol));
   };
 
-  const formatThaiDate = (dateStr?: string) => {
-    if (!dateStr) return '-';
-    try {
-      const parts = dateStr.split('-');
-      if (parts.length === 3) {
-        const y = parseInt(parts[0], 10);
-        const m = parseInt(parts[1], 10) - 1;
-        const d = parseInt(parts[2], 10);
-        const monthNames = [
-          'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.',
-          'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'
-        ];
-        return `${d} ${monthNames[m] || ''} ${y + 543}`;
-      }
-      return dateStr;
-    } catch {
-      return dateStr;
-    }
-  };
-
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       {/* Top Header */}
       <View style={styles.header}>
         <View style={styles.headerTitleBox}>
-          <CalmText variant="display" size={32} color={colors.ink} style={{ lineHeight: 32 }}>
-            สินทรัพย์{'\n'}& ธุรกรรม
+          <CalmText
+            variant="display"
+            size={language === 'en' ? 24 : 30}
+            color={colors.ink}
+            style={{ lineHeight: language === 'en' ? 27 : 32 }}
+            numberOfLines={2}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
+          >
+            {t('assetsScreen.title')}
           </CalmText>
         </View>
 
@@ -477,7 +466,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
             onPress={togglePrivateMode}
             activeOpacity={0.7}
             hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-            accessibilityLabel="โหมดความเป็นส่วนตัว"
+            accessibilityLabel={t('common.privacyMode')}
           >
             <Ionicons
               name={isPrivateMode ? 'eye-off-outline' : 'eye-outline'}
@@ -492,8 +481,8 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
             activeOpacity={0.7}
             hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
           >
-            <CalmText variant="mono" size={12} color={colors.ink}>
-              ส่งออก
+            <CalmText variant="mono" size={11} color={colors.ink} numberOfLines={1}>
+              {t('assetsScreen.exportBtn')}
             </CalmText>
           </TouchableOpacity>
 
@@ -502,8 +491,8 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
             onPress={() => setIsImportModalVisible(true)}
             activeOpacity={0.7}
           >
-            <CalmText variant="mono" size={12} color={colors.accent}>
-              นำเข้า CSV
+            <CalmText variant="mono" size={11} color={colors.accent} numberOfLines={1}>
+              {t('assetsScreen.importCsvBtn')}
             </CalmText>
           </TouchableOpacity>
         </View>
@@ -525,8 +514,11 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
             variant="mono"
             size={12}
             color={viewMode === 'HOLDINGS' ? colors.accent : colors.ink}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
           >
-            คงเหลือ ({assets.length})
+            {t('assetsScreen.tabHoldings', { count: assets.length })}
           </CalmText>
         </TouchableOpacity>
 
@@ -544,8 +536,11 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
             variant="mono"
             size={12}
             color={viewMode === 'TRANSACTIONS' ? colors.accent : colors.ink}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
           >
-            ประวัติ ({transactions.length})
+            {t('assetsScreen.tabTransactions', { count: transactions.length })}
           </CalmText>
         </TouchableOpacity>
       </View>
@@ -556,7 +551,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
           <Ionicons name="search" size={18} color={colors.ink} />
           <TextInput
             style={styles.searchInput}
-            placeholder={viewMode === 'HOLDINGS' ? 'ค้นหาหุ้น กองทุน บัญชี...' : 'ค้นหาประวัติรายการตามชื่อหุ้น...'}
+            placeholder={viewMode === 'HOLDINGS' ? t('assetsScreen.searchHoldingsPlaceholder') : t('assetsScreen.searchTxPlaceholder')}
             placeholderTextColor={colors.muted}
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -574,7 +569,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
             style={styles.sortBtn}
             onPress={() => setIsSortSheetVisible(true)}
             activeOpacity={0.7}
-            accessibilityLabel={`เรียงลำดับ: ${sortShortLabel}`}
+            accessibilityLabel={t('assetsScreen.sortAccessibility', { label: sortShortLabel })}
           >
             <CalmText variant="mono" size={12} color={colors.accent}>
               {sortShortLabel}
@@ -598,10 +593,10 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
             {/* Category Filter Pills */}
             <View style={styles.filterPillsRow}>
               {[
-                { key: 'ALL', label: 'ทั้งหมด' },
-                { key: 'STOCKS', label: 'หุ้น' },
-                { key: 'FUNDS', label: 'กองทุน' },
-                { key: 'CASH', label: 'เงินฝาก' },
+                { key: 'ALL', label: t('portfolio.filterAll') },
+                { key: 'STOCKS', label: t('portfolio.filterStocks') },
+                { key: 'FUNDS', label: t('portfolio.filterFunds') },
+                { key: 'CASH', label: t('portfolio.filterCash') },
               ].map((pill) => {
                 const isActive = categoryFilter === pill.key;
                 return (
@@ -620,7 +615,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
             <Card variant="surface" style={styles.statsBanner}>
               <View style={styles.statsBannerLeft}>
                 <CalmText variant="mono" size={10} color={colors.muted} style={styles.statsBannerLabel}>
-                  มูลค่ารวม ({filteredHoldings.length} รายการ)
+                  {t('assetsScreen.totalValueCount', { count: filteredHoldings.length })}
                 </CalmText>
                 <CalmText variant="display" size={28} color={colors.ink}>
                   {isPrivateMode
@@ -645,13 +640,13 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
             {loading ? (
               <View style={styles.loadingBox}>
                 <ActivityIndicator size="small" color="#059669" />
-                <Text style={styles.loadingText}>กำลังโหลดรายการสินทรัพย์...</Text>
+                <Text style={styles.loadingText}>{t('assetsScreen.loadingHoldings')}</Text>
               </View>
             ) : filteredHoldings.length === 0 ? (
               <View style={styles.emptyCard}>
                 <Ionicons name="wallet-outline" size={44} color="#94A3B8" />
-                <Text style={styles.emptyTitle}>ไม่พบสินทรัพย์ตรงตามที่ค้นหา</Text>
-                <Text style={styles.emptySubtitle}>ลองเปลี่ยนคำค้นหา หรือแตะปุ่ม + เพื่อบันทึกสินทรัพย์ใหม่</Text>
+                <Text style={styles.emptyTitle}>{t('assetsScreen.emptyHoldingsTitle')}</Text>
+                <Text style={styles.emptySubtitle}>{t('assetsScreen.emptyHoldingsSub')}</Text>
               </View>
             ) : (
               filteredHoldings.map((item) => {
@@ -700,7 +695,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                   color={selectedYear !== 'ALL' ? colors.accent : colors.ink}
                   numberOfLines={1}
                 >
-                  {selectedYear === 'ALL' ? 'ทุกปี' : `${selectedYear}`}
+                  {selectedYear === 'ALL' ? t('assetsScreen.allYears') : `${selectedYear}`}
                 </CalmText>
                 <Ionicons
                   name="chevron-down"
@@ -727,7 +722,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                   numberOfLines={1}
                 >
                   {selectedMonth === 'ALL'
-                    ? 'ทุกเดือน'
+                    ? t('assetsScreen.allMonths')
                     : MONTH_NAMES.find((m) => m.key === selectedMonth)?.label || selectedMonth}
                 </CalmText>
                 <Ionicons
@@ -755,12 +750,12 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                   numberOfLines={1}
                 >
                   {actionFilter === 'ALL'
-                    ? 'ทุกประเภท'
+                    ? t('assetsScreen.allTypes')
                     : actionFilter === 'BUY'
-                    ? 'ซื้อ'
+                    ? t('assetsScreen.typeBuyShort')
                     : actionFilter === 'SELL'
-                    ? 'ขาย'
-                    : 'เงินฝาก'}
+                    ? t('assetsScreen.typeSellShort')
+                    : t('assetsScreen.typeCashShort')}
                 </CalmText>
                 <Ionicons
                   name="chevron-down"
@@ -779,11 +774,11 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                     setActionFilter('ALL');
                   }}
                   activeOpacity={0.7}
-                  accessibilityLabel="ล้างตัวกรอง"
+                  accessibilityLabel={t('common.clearFilter')}
                 >
                   <Ionicons name="refresh-outline" size={13} color={colors.lossOnLight} />
                   <CalmText variant="mono" size={11} color={colors.lossOnLight}>
-                    ล้าง
+                    {t('common.reset')}
                   </CalmText>
                 </TouchableOpacity>
               )}
@@ -793,7 +788,10 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
             <Card variant="surface" style={styles.txStatsBanner}>
               <View style={styles.txStatsLeft}>
                 <CalmText variant="mono" size={10} color={colors.muted}>
-                  ยอดเงินธุรกรรมรวม ({selectedYear === 'ALL' ? 'ทุกปี' : selectedYear} / {selectedMonth === 'ALL' ? 'ทุกเดือน' : MONTH_NAMES.find(m => m.key === selectedMonth)?.label})
+                  {t('assetsScreen.txTotalVolume', {
+                    year: selectedYear === 'ALL' ? t('assetsScreen.allYears') : selectedYear,
+                    month: selectedMonth === 'ALL' ? t('assetsScreen.allMonths') : MONTH_NAMES.find(m => m.key === selectedMonth)?.label || selectedMonth,
+                  })}
                 </CalmText>
                 <CalmText variant="display" size={28} color={colors.ink}>
                   {isPrivateMode
@@ -803,7 +801,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
               </View>
               <View style={styles.txCountBadge}>
                 <CalmText variant="mono" size={12} color={colors.accent}>
-                  {transactionStats.count} รายการ
+                  {t('common.itemsCount', { count: transactionStats.count })}
                 </CalmText>
               </View>
             </Card>
@@ -812,16 +810,16 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
             {loading ? (
               <View style={styles.loadingBox}>
                 <ActivityIndicator size="small" color={colors.accent} />
-                <CalmText variant="body" size={13} color={colors.muted}>กำลังโหลดประวัติรายการ...</CalmText>
+                <CalmText variant="body" size={13} color={colors.muted}>{t('assetsScreen.loadingTx')}</CalmText>
               </View>
             ) : filteredTransactions.length === 0 ? (
               <Card variant="surface" style={styles.emptyCard}>
                 <Ionicons name="receipt-outline" size={44} color={colors.muted} />
                 <CalmText variant="display" size={18} color={colors.ink} style={{ marginTop: 8 }}>
-                  ไม่พบรายการธุรกรรมตามเงื่อนไขที่เลือก
+                  {t('assetsScreen.emptyTxTitle')}
                 </CalmText>
                 <CalmText variant="body" size={12} color={colors.muted} style={{ marginTop: 4, textAlign: 'center' }}>
-                  ลองเลือกปีหรือเดือนอื่น หรือกดปุ่ม "ทุกปี / ทุกเดือน" เพื่อดูทั้งหมด
+                  {t('assetsScreen.emptyTxSub')}
                 </CalmText>
               </Card>
             ) : (
@@ -848,7 +846,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                         <View style={styles.txDateRow}>
                           <Ionicons name="calendar-outline" size={14} color={colors.ink} />
                           <CalmText variant="mono" size={13} color={colors.ink}>
-                            {formatThaiDate(tx.transaction_date)}
+                            {formatDisplayDate(tx.transaction_date, language)}
                           </CalmText>
                         </View>
 
@@ -862,11 +860,11 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                             <CalmText variant="mono" size={11} color={colors.ink}>
                               {isSell
                                 ? isDeposit
-                                  ? 'ถอน (WITHDRAW)'
-                                  : 'ขาย (SELL)'
+                                  ? t('assetsScreen.badgeWithdraw')
+                                  : t('assetsScreen.badgeSell')
                                 : isDeposit
-                                ? 'ฝาก (DEPOSIT)'
-                                : 'ซื้อ (BUY)'}
+                                ? t('assetsScreen.badgeDeposit')
+                                : t('assetsScreen.badgeBuy')}
                             </CalmText>
                           </View>
                           <View style={styles.editTxIconBox}>
@@ -893,24 +891,24 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                               </View>
                             )}
                             <CalmText variant="mono" size={11} color={colors.muted}>
-                              {tx.asset_type === 'STOCKS' ? 'หุ้น' : tx.asset_type === 'FUNDS' ? 'กองทุน' : 'เงินฝาก'}
+                              {tx.asset_type === 'STOCKS' ? t('sparkline.stockBadge') : tx.asset_type === 'FUNDS' ? t('sparkline.fundBadge') : t('sparkline.cashBadge')}
                             </CalmText>
                           </View>
                           <CalmText variant="mono" size={12} color={colors.ink} style={{ marginTop: 2 }}>
                             {isDeposit
-                              ? (isPrivateMode ? 'เงินต้น ฿••••••' : `เงินต้น ฿${Number(tx.shares).toLocaleString()}`)
+                              ? (isPrivateMode ? t('portfolio.principalMasked') : t('portfolio.principalValue', { amount: Number(tx.shares).toLocaleString() }))
                               : isPrivateMode
-                              ? (tx.asset_type === 'FUNDS' ? '•••• หน่วย' : '•••• หุ้น')
+                              ? (tx.asset_type === 'FUNDS' ? t('portfolio.maskedUnits') : t('portfolio.maskedShares'))
                               : (tx.asset_type === 'FUNDS'
-                                ? `${Number(tx.shares).toLocaleString()} หน่วย @ ฿${Number(tx.price_per_share).toFixed(4)}`
-                                : `${Number(tx.shares).toLocaleString()} หุ้น @ ฿${Number(tx.price_per_share).toFixed(2)}`)}
+                                ? `${t('portfolio.unitsValue', { units: Number(tx.shares).toLocaleString() })} @ ฿${Number(tx.price_per_share).toFixed(4)}`
+                                : `${t('portfolio.sharesValue', { shares: Number(tx.shares).toLocaleString() })} @ ฿${Number(tx.price_per_share).toFixed(2)}`)}
                             {!isPrivateMode && isUS && ` ($${priceUSD.toFixed(2)})`}
                           </CalmText>
                         </View>
 
                         <View style={styles.txAmountContainer}>
                           <CalmText variant="mono" size={10} color={colors.muted}>
-                            มูลค่ารายการ
+                            {t('assetsScreen.txValueLabel')}
                           </CalmText>
                           <CalmText variant="display" size={22} color={colors.ink}>
                             {isPrivateMode
@@ -945,10 +943,10 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
         <SheetFrame
           title={
             activePicker === 'YEAR'
-              ? 'เลือกปีที่ทำรายการ'
+              ? t('assetsScreen.pickerYearTitle')
               : activePicker === 'MONTH'
-              ? 'เลือกเดือนที่ทำรายการ'
-              : 'เลือกประเภทธุรกรรม'
+              ? t('assetsScreen.pickerMonthTitle')
+              : t('assetsScreen.pickerTypeTitle')
           }
           onClose={() => setActivePicker(null)}
         >
@@ -973,7 +971,11 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                         size={15}
                         color={colors.ink}
                       >
-                        {yr === 'ALL' ? 'ทุกปี (ทั้งหมด)' : `${yr} (${Number(yr) + 543})`}
+                        {yr === 'ALL'
+                          ? t('assetsScreen.allYearsOption')
+                          : language === 'en'
+                          ? `${yr}`
+                          : `${yr} (${Number(yr) + 543})`}
                       </CalmText>
                       {isSelected && (
                         <View style={styles.sortSheetCheckCircle}>
@@ -1005,7 +1007,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                     size={14}
                     color={colors.ink}
                   >
-                    ทุกเดือน (ตลอดทั้งปี)
+                    {t('assetsScreen.allMonthsOption')}
                   </CalmText>
                   {selectedMonth === 'ALL' && (
                     <View style={styles.sortSheetCheckCircle}>
@@ -1050,26 +1052,26 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                 {[
                   {
                     key: 'ALL',
-                    label: 'ทุกประเภท (ทั้งหมด)',
-                    sub: 'แสดงทุกรายการซื้อและเงินฝาก',
+                    label: t('assetsScreen.typeAllLabel'),
+                    sub: t('assetsScreen.typeAllSub'),
                     icon: 'apps-outline',
                   },
                   {
                     key: 'BUY',
-                    label: 'ซื้อหุ้น / กองทุน (BUY)',
-                    sub: 'รายการซื้อหุ้นไทย หุ้นสหรัฐ และกองทุนรวม',
+                    label: t('assetsScreen.typeBuyLabel'),
+                    sub: t('assetsScreen.typeBuySub'),
                     icon: 'trending-up-outline',
                   },
                   {
                     key: 'SELL',
-                    label: 'ขาย / ถอนเงิน (SELL / WITHDRAW)',
-                    sub: 'รายการขายหุ้น กองทุน และถอนเงินฝาก',
+                    label: t('assetsScreen.typeSellLabel'),
+                    sub: t('assetsScreen.typeSellSub'),
                     icon: 'trending-down-outline',
                   },
                   {
                     key: 'CASH',
-                    label: 'เงินฝากธนาคาร (DEPOSIT)',
-                    sub: 'รายการฝากบัญชีออมทรัพย์และเงินฝากประจำ',
+                    label: t('assetsScreen.typeCashLabel'),
+                    sub: t('assetsScreen.typeCashSub'),
                     icon: 'wallet-outline',
                   },
                 ].map((item) => {
@@ -1124,13 +1126,13 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
         transparent={true}
         onRequestClose={() => setIsSortSheetVisible(false)}
       >
-        <SheetFrame title="เรียงลำดับ" onClose={() => setIsSortSheetVisible(false)}>
+        <SheetFrame title={t('common.sortBy')} onClose={() => setIsSortSheetVisible(false)}>
           <View style={styles.sortSheetOptionsList}>
             {[
-              { key: 'VALUE_DESC', label: 'มูลค่าสูงสุด' },
-              { key: 'PL_DESC', label: 'กำไรสูงสุด' },
-              { key: 'PL_ASC', label: 'ขาดทุนมากสุด' },
-              { key: 'SYMBOL_ASC', label: 'A-Z' },
+              { key: 'VALUE_DESC', label: t('assetsScreen.sortValueFull') },
+              { key: 'PL_DESC', label: t('assetsScreen.sortGainFull') },
+              { key: 'PL_ASC', label: t('assetsScreen.sortLossFull') },
+              { key: 'SYMBOL_ASC', label: t('assetsScreen.sortAZFull') },
             ].map((opt) => {
               const isSelected = sortOption === opt.key;
               return (
@@ -1224,7 +1226,7 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-end',
+    alignItems: 'center',
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 8,
@@ -1233,16 +1235,19 @@ const styles = StyleSheet.create({
   },
   headerTitleBox: {
     flex: 1,
-    justifyContent: 'flex-end',
+    minWidth: 0,
+    flexShrink: 1,
+    justifyContent: 'center',
   },
   headerActionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    flexShrink: 0,
+    gap: 5,
   },
   headerEyeBtn: {
-    width: 42,
-    height: 42,
+    width: 38,
+    height: 38,
     borderRadius: 999,
     borderWidth: 2,
     borderColor: colors.ink,
@@ -1254,22 +1259,22 @@ const styles = StyleSheet.create({
     backgroundColor: colors.ink,
   },
   headerExportBtn: {
-    height: 42,
+    height: 38,
     borderRadius: 999,
     borderWidth: 2,
     borderColor: colors.ink,
     backgroundColor: colors.surface,
-    paddingHorizontal: 14,
+    paddingHorizontal: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
   headerImportBtn: {
-    height: 42,
+    height: 38,
     borderRadius: 999,
     borderWidth: 2,
     borderColor: colors.ink,
     backgroundColor: colors.ink,
-    paddingHorizontal: 14,
+    paddingHorizontal: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1292,6 +1297,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     paddingVertical: 10,
+    paddingHorizontal: 8,
     borderRadius: 999,
     backgroundColor: 'transparent',
   },

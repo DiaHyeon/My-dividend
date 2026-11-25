@@ -13,10 +13,11 @@ import { AssetSummary } from '../types/database';
 import { resolveIsUSStock, getAssetAverageCostUSD } from '../services/currencyService';
 import { fetch7DayPriceHistory, HistoryResult } from '../services/historyService';
 import { usePrivacyMode } from '../services/privacyService';
-import { colors, fonts, radii } from '../theme/tokens';
+import { colors, chartColors, fonts, radii } from '../theme/tokens';
 import { CalmText } from './ui/CalmText';
 import { DashedDivider } from './ui/DashedDivider';
 import { HardShadow } from './ui/HardShadow';
+import { useTranslation } from '../i18n';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -122,6 +123,7 @@ export const AssetSparklineCard: React.FC<AssetSparklineCardProps> = memo(({
 }) => {
   const [cardWidth, setCardWidth] = useState<number>(SCREEN_WIDTH - 32);
   const { isPrivate: isPrivateMode } = usePrivacyMode();
+  const { t } = useTranslation();
 
   const onLayoutCard = (event: LayoutChangeEvent) => {
     const w = event.nativeEvent.layout.width;
@@ -193,10 +195,10 @@ export const AssetSparklineCard: React.FC<AssetSparklineCardProps> = memo(({
 
   // กำหนดสีกราฟตามผลงาน 7 วันล่าสุด
   const color = isCash
-    ? '#0D9488' // Teal
+    ? chartColors.cash
     : is7dPositive
-    ? '#10B981' // Emerald Green
-    : '#EF4444'; // Red
+    ? colors.gainOnLight
+    : colors.lossOnLight;
 
   const chartHeight = 54;
   const { linePath, areaPath, lastPoint } = useMemo(() => {
@@ -232,7 +234,7 @@ export const AssetSparklineCard: React.FC<AssetSparklineCardProps> = memo(({
 
             <View style={styles.typeBadge}>
               <CalmText variant="mono" size={10} color={colors.muted}>
-                {item.asset_type === 'STOCKS' ? 'หุ้น' : isFund ? 'กองทุน' : 'เงินฝาก'}
+                {item.asset_type === 'STOCKS' ? t('sparkline.stockBadge') : isFund ? t('sparkline.fundBadge') : t('sparkline.cashBadge')}
               </CalmText>
             </View>
           </View>
@@ -242,10 +244,10 @@ export const AssetSparklineCard: React.FC<AssetSparklineCardProps> = memo(({
             onPress={() => onPressEdit(item)}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             accessibilityRole="button"
-            accessibilityLabel={`แก้ไข ${item.symbol}`}
+            accessibilityLabel={t('sparkline.editAccessibility', { symbol: item.symbol })}
           >
             <CalmText variant="mono" size={11} color={colors.ink}>
-              แก้ไข
+              {t('common.edit')}
             </CalmText>
           </TouchableOpacity>
         </View>
@@ -277,7 +279,7 @@ export const AssetSparklineCard: React.FC<AssetSparklineCardProps> = memo(({
                   {(Number(item.current_price) * 100).toFixed(2)}% p.a.
                 </CalmText>
                 <CalmText variant="mono" size={10} color={colors.muted}>
-                  {' '}(ภาษี {Number(item.tax_rate) > 0 ? `${(Number(item.tax_rate) * 100).toFixed(0)}%` : '0%'})
+                  {' '}({t('sparkline.taxLabel', { rate: Number(item.tax_rate) > 0 ? `${(Number(item.tax_rate) * 100).toFixed(0)}%` : '0%' })})
                 </CalmText>
               </View>
             )}
@@ -291,24 +293,24 @@ export const AssetSparklineCard: React.FC<AssetSparklineCardProps> = memo(({
         <View style={styles.metaGrid}>
           <View style={styles.metaCol}>
             <CalmText variant="monoRegular" size={10} color={colors.muted}>
-              จำนวนที่ถือ
+              {t('sparkline.holdingQtyLabel')}
             </CalmText>
             <CalmText variant="mono" size={13} color={colors.ink} numberOfLines={1}>
               {isCash
-                ? (isPrivateMode ? 'เงินต้น ฿••••••' : `เงินต้น ฿${marketValue.toLocaleString('th-TH', { maximumFractionDigits: 0 })}`)
+                ? (isPrivateMode ? t('portfolio.principalMasked') : t('portfolio.principalValue', { amount: marketValue.toLocaleString('th-TH', { maximumFractionDigits: 0 }) }))
                 : isFund
-                ? (isPrivateMode ? '•••• หน่วย' : `${Number(item.net_shares).toLocaleString('th-TH', { minimumFractionDigits: 4 })} หน่วย`)
-                : (isPrivateMode ? '•••• หุ้น' : `${Number(item.net_shares).toLocaleString('th-TH')} หุ้น`)}
+                ? (isPrivateMode ? t('portfolio.maskedUnits') : t('portfolio.unitsValue', { units: Number(item.net_shares).toLocaleString('th-TH', { minimumFractionDigits: 4 }) }))
+                : (isPrivateMode ? t('portfolio.maskedShares') : t('portfolio.sharesValue', { shares: Number(item.net_shares).toLocaleString('th-TH') }))}
             </CalmText>
           </View>
 
           <View style={styles.metaCol}>
             <CalmText variant="monoRegular" size={10} color={colors.muted}>
-              {isFund ? 'NAV ทุน' : isCash ? 'รอบดอกเบี้ย' : 'ต้นทุน'}
+              {isFund ? t('sparkline.costNavLabel') : isCash ? t('sparkline.interestCycleLabel') : t('sparkline.costLabel')}
             </CalmText>
             <CalmText variant="mono" size={13} color={colors.ink} numberOfLines={1}>
               {isCash
-                ? 'ดิจิทัล/ประจำ'
+                ? t('sparkline.digitalFixedLabel')
                 : isUS
                 ? `$${costPriceUSD.toFixed(2)}`
                 : isFund
@@ -320,7 +322,7 @@ export const AssetSparklineCard: React.FC<AssetSparklineCardProps> = memo(({
           {!isCash && (
             <View style={styles.metaCol}>
               <CalmText variant="monoRegular" size={10} color={colors.muted}>
-                {isFund ? 'NAV ตลาด' : 'ราคาตลาด'}
+                {isFund ? t('sparkline.marketNavLabel') : t('sparkline.marketPriceLabel')}
               </CalmText>
               <CalmText variant="mono" size={13} color={colors.ink} numberOfLines={1}>
                 {isUS
@@ -339,7 +341,7 @@ export const AssetSparklineCard: React.FC<AssetSparklineCardProps> = memo(({
             <View style={styles.totalReturnLeft}>
               <Ionicons name="sparkles" size={11} color={colors.accent} />
               <CalmText variant="mono" size={11} color={colors.ink}>
-                ปันผลสะสม {isPrivateMode ? '฿••••' : `฿${cumulativeDividends.toLocaleString('th-TH', { maximumFractionDigits: 0 })}`}
+                {t('sparkline.cumulativeDiv', { amount: isPrivateMode ? '฿••••' : `฿${cumulativeDividends.toLocaleString('th-TH', { maximumFractionDigits: 0 })}` })}
               </CalmText>
             </View>
             <CalmText
@@ -347,7 +349,7 @@ export const AssetSparklineCard: React.FC<AssetSparklineCardProps> = memo(({
               size={11}
               color={(totalReturnPercent ?? 0) >= 0 ? colors.gainOnLight : colors.lossOnLight}
             >
-              Total Return: {(totalReturnPercent ?? 0) >= 0 ? '+' : ''}{(totalReturnPercent ?? 0).toFixed(1)}%
+              {t('sparkline.totalReturnLabel', { pct: `${(totalReturnPercent ?? 0) >= 0 ? '+' : ''}${(totalReturnPercent ?? 0).toFixed(1)}` })}
             </CalmText>
           </View>
         )}
@@ -357,7 +359,7 @@ export const AssetSparklineCard: React.FC<AssetSparklineCardProps> = memo(({
         <View style={styles.chartTagRow}>
           <View style={styles.chartTagBadge}>
             <CalmText variant="mono" size={11} color={colors.muted}>
-              7 DAYS {isCash ? '(ดอกเบี้ย)' : 'ราคาย้อนหลัง'}
+              {isCash ? t('sparkline.days7Interest') : t('sparkline.days7Price')}
             </CalmText>
             {history?.isReal && (
               <View style={[styles.realIndicatorDot, { backgroundColor: colors.accent }]} />
@@ -369,7 +371,7 @@ export const AssetSparklineCard: React.FC<AssetSparklineCardProps> = memo(({
             size={11}
             color={isCash ? colors.gainOnLight : change7d === null ? colors.muted : is7dPositive ? colors.gainOnLight : colors.lossOnLight}
           >
-            {isCash ? 'สะสมดอกเบี้ย' : change7d !== null ? `${is7dPositive ? '+' : ''}${change7d.toFixed(2)}%` : '--'}
+            {isCash ? t('sparkline.interestAccruing') : change7d !== null ? `${is7dPositive ? '+' : ''}${change7d.toFixed(2)}%` : '--'}
           </CalmText>
         </View>
 

@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, View } from 'react-native';
 import { borderWidth, colors, minHitSize, radii } from '../../theme/tokens';
 import { CalmText } from './CalmText';
+import { useTranslation } from '../../i18n';
 
 type Props = {
   title?: string;
@@ -19,9 +20,10 @@ type Props = {
  *   </Modal>
  */
 export function SheetFrame({ title, onClose, children }: Props) {
+  const { t } = useTranslation();
   return (
     <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim }}>
-      <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="ปิด" />
+      <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel={t('common.close')} />
       <View
         style={{
           backgroundColor: colors.surface,
@@ -40,7 +42,7 @@ export function SheetFrame({ title, onClose, children }: Props) {
           <Pressable
             onPress={onClose}
             accessibilityRole="button"
-            accessibilityLabel="ปิด"
+            accessibilityLabel={t('common.close')}
             style={{ width: minHitSize, height: minHitSize, borderRadius: 999, borderWidth, borderColor: colors.ink, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' }}
           >
             <CalmText variant="mono" size={16}>✕</CalmText>

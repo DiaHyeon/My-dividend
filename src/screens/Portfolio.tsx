@@ -42,6 +42,7 @@ import { Card } from '../components/ui/Card';
 import { Pill } from '../components/ui/Pill';
 import { DashedDivider } from '../components/ui/DashedDivider';
 import { SheetFrame } from '../components/ui/SheetFrame';
+import { useTranslation, getShortMonthNames } from '../i18n';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -56,6 +57,7 @@ export const Portfolio: React.FC<PortfolioProps> = ({
   onNavigateToAssets,
   initialCategoryFilter = 'ALL',
 }) => {
+  const { language, t } = useTranslation();
   const [assets, setAssets] = useState<AssetSummary[]>([]);
   const [dividendSchedules, setDividendSchedules] = useState<DividendSchedule[]>([]);
   const [loading, setLoading] = useState(true);
@@ -117,7 +119,7 @@ export const Portfolio: React.FC<PortfolioProps> = ({
       // 1.1 Sync daily prices if new day or forced by pull-to-refresh
       if (loadedAssets.length > 0) {
         try {
-          const pricesUpdated = await syncDailyPricesIfNeeded(loadedAssets, forceSync);
+          const pricesUpdated = await syncDailyPricesIfNeeded(loadedAssets, forceSync, 'PORTFOLIO');
           if (pricesUpdated) {
             const { data: refreshedSummary, error: refreshedErr } = await supabase
               .from('view_asset_summary')
@@ -200,7 +202,7 @@ export const Portfolio: React.FC<PortfolioProps> = ({
       });
     } catch (err: any) {
       console.warn('Portfolio loadData error:', err?.message || err);
-      notifyOffline('เชื่อมต่อไม่ได้ · แสดงข้อมูลล่าสุดในเครื่อง');
+      notifyOffline(t('offline.defaultNotice'));
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -209,7 +211,8 @@ export const Portfolio: React.FC<PortfolioProps> = ({
 
   useEffect(() => {
     loadData();
-    const unsubscribe = portfolioEvents.subscribe(() => {
+    const unsubscribe = portfolioEvents.subscribe((meta) => {
+      if (meta?.source === 'PORTFOLIO') return;
       loadData();
     });
     return unsubscribe;
@@ -374,7 +377,7 @@ export const Portfolio: React.FC<PortfolioProps> = ({
   // Google Finance Style Floor Timeline Checkpoints (always placed at the bottom floor)
   const floorTimelineLabels = useMemo(() => {
     const now = new Date();
-    const thMonths = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+    const monthNames = getShortMonthNames(language);
     const curYear = now.getFullYear();
 
     if (timeframe === '1M') {
@@ -382,10 +385,10 @@ export const Portfolio: React.FC<PortfolioProps> = ({
       const p2 = new Date(now); p2.setDate(p2.getDate() - 16);
       const p3 = new Date(now); p3.setDate(p3.getDate() - 8);
       return [
-        { label: `${p1.getDate()} ${thMonths[p1.getMonth()]}`, percent: 10 },
-        { label: `${p2.getDate()} ${thMonths[p2.getMonth()]}`, percent: 36 },
-        { label: `${p3.getDate()} ${thMonths[p3.getMonth()]}`, percent: 64 },
-        { label: `${now.getDate()} ${thMonths[now.getMonth()]}`, percent: 90 },
+        { label: `${p1.getDate()} ${monthNames[p1.getMonth()]}`, percent: 10 },
+        { label: `${p2.getDate()} ${monthNames[p2.getMonth()]}`, percent: 36 },
+        { label: `${p3.getDate()} ${monthNames[p3.getMonth()]}`, percent: 64 },
+        { label: `${now.getDate()} ${monthNames[now.getMonth()]}`, percent: 90 },
       ];
     } else if (timeframe === '3M') {
       const p1 = new Date(now); p1.setMonth(p1.getMonth() - 2);
@@ -393,9 +396,9 @@ export const Portfolio: React.FC<PortfolioProps> = ({
       const yr1 = p1.getFullYear() !== curYear ? ` ${p1.getFullYear()}` : '';
       const yr2 = p2.getFullYear() !== curYear ? ` ${p2.getFullYear()}` : '';
       return [
-        { label: `${thMonths[p1.getMonth()]}${yr1}`, percent: 12 },
-        { label: `${thMonths[p2.getMonth()]}${yr2}`, percent: 50 },
-        { label: `${thMonths[now.getMonth()]} ${curYear}`, percent: 88 },
+        { label: `${monthNames[p1.getMonth()]}${yr1}`, percent: 12 },
+        { label: `${monthNames[p2.getMonth()]}${yr2}`, percent: 50 },
+        { label: `${monthNames[now.getMonth()]} ${curYear}`, percent: 88 },
       ];
     } else if (timeframe === '6M') {
       const p1 = new Date(now); p1.setMonth(p1.getMonth() - 5);
@@ -405,10 +408,10 @@ export const Portfolio: React.FC<PortfolioProps> = ({
       const yr2 = p2.getFullYear() !== curYear ? ` ${p2.getFullYear()}` : '';
       const yr3 = p3.getFullYear() !== curYear ? ` ${p3.getFullYear()}` : '';
       return [
-        { label: `${thMonths[p1.getMonth()]}${yr1}`, percent: 10 },
-        { label: `${thMonths[p2.getMonth()]}${yr2}`, percent: 45 },
-        { label: `${thMonths[p3.getMonth()]}${yr3}`, percent: 68 },
-        { label: `${thMonths[now.getMonth()]} ${curYear}`, percent: 90 },
+        { label: `${monthNames[p1.getMonth()]}${yr1}`, percent: 10 },
+        { label: `${monthNames[p2.getMonth()]}${yr2}`, percent: 45 },
+        { label: `${monthNames[p3.getMonth()]}${yr3}`, percent: 68 },
+        { label: `${monthNames[now.getMonth()]} ${curYear}`, percent: 90 },
       ];
     } else if (timeframe === '1Y') {
       const incept = inceptionDate ? new Date(inceptionDate) : now;
@@ -416,7 +419,6 @@ export const Portfolio: React.FC<PortfolioProps> = ({
       const inceptMonth = isNaN(incept.getTime()) ? 0 : incept.getMonth();
 
       if (inceptYear === curYear) {
-        // เมื่อเริ่มลงทุนในปีปัจจุบัน: แสดงเดือนของปีปัจจุบัน ไม่ย้อนหลังไปปีก่อนหน้า (2025)
         const curMonth = now.getMonth();
         const mStart = Math.min(inceptMonth, 2);
         const monthSpan = Math.max(1, curMonth - mStart);
@@ -425,10 +427,10 @@ export const Portfolio: React.FC<PortfolioProps> = ({
         const m3 = Math.min(11, mStart + Math.round(monthSpan * 0.7));
         const m4 = curMonth;
         return [
-          { label: `${thMonths[m1]} ${curYear}`, percent: 8 },
-          { label: `${thMonths[m2]} ${curYear}`, percent: 36 },
-          { label: `${thMonths[m3]} ${curYear}`, percent: 64 },
-          { label: `${thMonths[m4]} ${curYear}`, percent: 90 },
+          { label: `${monthNames[m1]} ${curYear}`, percent: 8 },
+          { label: `${monthNames[m2]} ${curYear}`, percent: 36 },
+          { label: `${monthNames[m3]} ${curYear}`, percent: 64 },
+          { label: `${monthNames[m4]} ${curYear}`, percent: 90 },
         ];
       }
 
@@ -436,13 +438,12 @@ export const Portfolio: React.FC<PortfolioProps> = ({
       const p2 = new Date(now); p2.setMonth(p2.getMonth() - 7);
       const p3 = new Date(now); p3.setMonth(p3.getMonth() - 3);
       return [
-        { label: `${thMonths[p1.getMonth()]} ${p1.getFullYear()}`, percent: 8 },
-        { label: `${thMonths[p2.getMonth()]} ${p2.getFullYear()}`, percent: 36 },
-        { label: `${thMonths[p3.getMonth()]} ${p3.getFullYear()}`, percent: 64 },
-        { label: `${thMonths[now.getMonth()]} ${curYear}`, percent: 90 },
+        { label: `${monthNames[p1.getMonth()]} ${p1.getFullYear()}`, percent: 8 },
+        { label: `${monthNames[p2.getMonth()]} ${p2.getFullYear()}`, percent: 36 },
+        { label: `${monthNames[p3.getMonth()]} ${p3.getFullYear()}`, percent: 64 },
+        { label: `${monthNames[now.getMonth()]} ${curYear}`, percent: 90 },
       ];
     } else {
-      // ALL (Since Inception)
       const incept = inceptionDate ? new Date(inceptionDate) : now;
       const inceptYear = isNaN(incept.getTime()) ? curYear : incept.getFullYear();
       const inceptMonth = isNaN(incept.getTime()) ? 0 : incept.getMonth();
@@ -450,17 +451,16 @@ export const Portfolio: React.FC<PortfolioProps> = ({
       const yearDiff = curYear - inceptYear;
 
       if (yearDiff === 0) {
-        // ลงทุนในปีปัจจุบัน (เช่น เริ่มปี 2026): แสดงเฉพาะช่วงเดือนจริงของปี 2026 ไม่ย้อนหลังไปปีก่อนหน้า
         const monthSpan = Math.max(1, curMonth - inceptMonth);
         if (monthSpan <= 1) {
           const p1 = new Date(incept);
           const p2 = new Date(incept.getTime() + (now.getTime() - incept.getTime()) * 0.35);
           const p3 = new Date(incept.getTime() + (now.getTime() - incept.getTime()) * 0.7);
           return [
-            { label: `${p1.getDate()} ${thMonths[p1.getMonth()]}`, percent: 10 },
-            { label: `${p2.getDate()} ${thMonths[p2.getMonth()]}`, percent: 38 },
-            { label: `${p3.getDate()} ${thMonths[p3.getMonth()]}`, percent: 66 },
-            { label: `${now.getDate()} ${thMonths[now.getMonth()]}`, percent: 92 },
+            { label: `${p1.getDate()} ${monthNames[p1.getMonth()]}`, percent: 10 },
+            { label: `${p2.getDate()} ${monthNames[p2.getMonth()]}`, percent: 38 },
+            { label: `${p3.getDate()} ${monthNames[p3.getMonth()]}`, percent: 66 },
+            { label: `${now.getDate()} ${monthNames[now.getMonth()]}`, percent: 92 },
           ];
         }
 
@@ -470,23 +470,21 @@ export const Portfolio: React.FC<PortfolioProps> = ({
         const m4 = curMonth;
 
         return [
-          { label: `${thMonths[m1]} ${curYear}`, percent: 10 },
-          { label: `${thMonths[m2]} ${curYear}`, percent: 38 },
-          { label: `${thMonths[m3]} ${curYear}`, percent: 66 },
-          { label: `${thMonths[m4]} ${curYear}`, percent: 92 },
+          { label: `${monthNames[m1]} ${curYear}`, percent: 10 },
+          { label: `${monthNames[m2]} ${curYear}`, percent: 38 },
+          { label: `${monthNames[m3]} ${curYear}`, percent: 66 },
+          { label: `${monthNames[m4]} ${curYear}`, percent: 92 },
         ];
       } else if (yearDiff === 1) {
-        // ลงทุนข้าม 1 ปี (เช่น เริ่มปลายปี 2025 ถึงปัจจุบัน 2026)
         const mMid1 = Math.min(11, inceptMonth + 3);
         const mMid2 = Math.max(0, curMonth - 3);
         return [
-          { label: `${thMonths[inceptMonth]} ${inceptYear}`, percent: 10 },
-          { label: `${thMonths[mMid1]} ${inceptYear}`, percent: 38 },
-          { label: `${thMonths[mMid2]} ${curYear}`, percent: 66 },
-          { label: `${thMonths[curMonth]} ${curYear}`, percent: 92 },
+          { label: `${monthNames[inceptMonth]} ${inceptYear}`, percent: 10 },
+          { label: `${monthNames[mMid1]} ${inceptYear}`, percent: 38 },
+          { label: `${monthNames[mMid2]} ${curYear}`, percent: 66 },
+          { label: `${monthNames[curMonth]} ${curYear}`, percent: 92 },
         ];
       } else {
-        // ลงทุนมามากกว่า 2 ปี: แสดงปีเริ่มต้นจริงจนถึงปีปัจจุบัน
         const step = yearDiff / 3;
         const y1 = inceptYear;
         const y2 = Math.round(inceptYear + step);
@@ -499,7 +497,7 @@ export const Portfolio: React.FC<PortfolioProps> = ({
         ];
       }
     }
-  }, [timeframe, inceptionDate]);
+  }, [timeframe, inceptionDate, language]);
 
   // Asset Performance Ranking (% Unrealized P/L descending) - investment assets only (exclude CASH)
   const performanceRanking = useMemo(() => {
@@ -548,8 +546,8 @@ export const Portfolio: React.FC<PortfolioProps> = ({
         pData.push({
           value: Math.max(0.1, rounded),
           color: chartColors.stocks,
-          label: 'หุ้น (STOCKS)',
-          shortLabel: 'หุ้น',
+          label: t('portfolio.catStocksFull'),
+          shortLabel: t('portfolio.catStocksShort'),
           percentText: `${stocksPct.toFixed(1)}%`,
           strokeWidth: 2,
           strokeColor: colors.ink,
@@ -557,7 +555,7 @@ export const Portfolio: React.FC<PortfolioProps> = ({
         lItems.push({
           id: 'stocks',
           color: chartColors.stocks,
-          label: `หุ้น (${stocksPct.toFixed(1)}%)`,
+          label: `${t('portfolio.catStocksShort')} (${stocksPct.toFixed(1)}%)`,
           val: stocksTotal,
           pct: stocksPct,
         });
@@ -568,8 +566,8 @@ export const Portfolio: React.FC<PortfolioProps> = ({
         pData.push({
           value: Math.max(0.1, rounded),
           color: chartColors.funds,
-          label: 'กองทุน (FUNDS)',
-          shortLabel: 'กองทุน',
+          label: t('portfolio.catFundsFull'),
+          shortLabel: t('portfolio.catFundsShort'),
           percentText: `${fundsPct.toFixed(1)}%`,
           strokeWidth: 2,
           strokeColor: colors.ink,
@@ -581,7 +579,7 @@ export const Portfolio: React.FC<PortfolioProps> = ({
         lItems.push({
           id: 'funds',
           color: chartColors.funds,
-          label: `กองทุน (${fundsPct.toFixed(1)}%)`,
+          label: `${t('portfolio.catFundsShort')} (${fundsPct.toFixed(1)}%)`,
           val: fundsTotal,
           pct: fundsPct,
         });
@@ -592,8 +590,8 @@ export const Portfolio: React.FC<PortfolioProps> = ({
         pData.push({
           value: Math.max(0.1, rounded),
           color: chartColors.cash,
-          label: 'เงินฝาก (CASH)',
-          shortLabel: 'เงินฝาก',
+          label: t('portfolio.catCashFull'),
+          shortLabel: t('portfolio.catCashShort'),
           percentText: `${cashPct.toFixed(1)}%`,
           strokeWidth: 2,
           strokeColor: colors.ink,
@@ -605,7 +603,7 @@ export const Portfolio: React.FC<PortfolioProps> = ({
         lItems.push({
           id: 'cash',
           color: chartColors.cash,
-          label: `เงินฝาก (${cashPct.toFixed(1)}%)`,
+          label: `${t('portfolio.catCashShort')} (${cashPct.toFixed(1)}%)`,
           val: cashTotal,
           pct: cashPct,
         });
@@ -684,7 +682,7 @@ export const Portfolio: React.FC<PortfolioProps> = ({
       pData.push({
         value: Math.max(0.1, roundedOther),
         color: otherColor,
-        label: 'อื่นๆ (Others)',
+        label: t('common.others'),
         percentText: `${otherPct.toFixed(1)}%`,
         strokeWidth: 2,
         strokeColor: colors.ink,
@@ -694,7 +692,7 @@ export const Portfolio: React.FC<PortfolioProps> = ({
       lItems.push({
         id: 'others_combined',
         color: otherColor,
-        label: `อื่นๆ (${minorAssets.length} รายการ) (${otherPct.toFixed(1)}%)`,
+        label: t('portfolio.othersCountLabel', { count: minorAssets.length, pct: otherPct.toFixed(1) }),
         val: otherVal,
         pct: otherPct,
         isOther: true,
@@ -702,7 +700,7 @@ export const Portfolio: React.FC<PortfolioProps> = ({
     }
 
     return { pieData: pData, legendItems: lItems };
-  }, [totalMarketValue, activeCategoryFilter, stocksTotal, fundsTotal, cashTotal, assets]);
+  }, [totalMarketValue, activeCategoryFilter, stocksTotal, fundsTotal, cashTotal, assets, t]);
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -716,10 +714,12 @@ export const Portfolio: React.FC<PortfolioProps> = ({
         <View style={styles.headerBar}>
           <View style={styles.headerTitleBox}>
             <CalmText variant="display" size={32} color={colors.ink}>
-              พอร์ตการลงทุน
+              {t('portfolio.title')}
             </CalmText>
             <CalmText variant="monoRegular" size={11} color={colors.muted} style={{ marginTop: 4 }}>
-              {portfolioView === 'ALLOCATION' ? 'ALLOCATION' : 'PERFORMANCE'} · {assets.length} รายการ
+              {portfolioView === 'ALLOCATION'
+                ? t('portfolio.subtitleAllocation', { count: assets.length })
+                : t('portfolio.subtitlePerformance', { count: assets.length })}
             </CalmText>
           </View>
           <TouchableOpacity
@@ -727,7 +727,7 @@ export const Portfolio: React.FC<PortfolioProps> = ({
             onPress={togglePrivateMode}
             activeOpacity={0.7}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            accessibilityLabel="โหมดความเป็นส่วนตัว"
+            accessibilityLabel={t('common.privacyMode')}
           >
             <Ionicons
               name={isPrivateMode ? 'eye-off-outline' : 'eye-outline'}
@@ -750,7 +750,7 @@ export const Portfolio: React.FC<PortfolioProps> = ({
                 portfolioView === 'ALLOCATION' && styles.portfolioViewTabTextActive,
               ]}
             >
-              สัดส่วน
+              {t('portfolio.tabAllocation')}
             </Text>
           </TouchableOpacity>
 
@@ -765,7 +765,7 @@ export const Portfolio: React.FC<PortfolioProps> = ({
                 portfolioView === 'PERFORMANCE' && styles.portfolioViewTabTextActive,
               ]}
             >
-              ผลงานพอร์ต
+              {t('portfolio.tabPerformance')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -778,10 +778,10 @@ export const Portfolio: React.FC<PortfolioProps> = ({
             {/* Category Filter Pills */}
             <View style={styles.filterPillsRow}>
               {[
-                { key: 'ALL', label: 'ทั้งหมด' },
-                { key: 'STOCKS', label: 'หุ้น' },
-                { key: 'FUNDS', label: 'กองทุน' },
-                { key: 'CASH', label: 'เงินฝาก' },
+                { key: 'ALL', label: t('portfolio.filterAll') },
+                { key: 'STOCKS', label: t('portfolio.filterStocks') },
+                { key: 'FUNDS', label: t('portfolio.filterFunds') },
+                { key: 'CASH', label: t('portfolio.filterCash') },
               ].map((pill) => {
                 const isActive = activeCategoryFilter === pill.key;
                 return (
@@ -802,8 +802,8 @@ export const Portfolio: React.FC<PortfolioProps> = ({
                 <Ionicons name="pie-chart" size={16} color={colors.accent} />
                 <CalmText variant="mono" size={11} color={colors.projected} style={{ letterSpacing: 0.6 }}>
                   {activeCategoryFilter === 'ALL'
-                    ? 'ASSET ALLOCATION'
-                    : `สัดส่วนหมวด ${activeCategoryFilter}`}
+                    ? t('portfolio.chartTitleAll')
+                    : t('portfolio.chartTitleCat', { category: activeCategoryFilter })}
                 </CalmText>
               </View>
 
@@ -811,7 +811,7 @@ export const Portfolio: React.FC<PortfolioProps> = ({
                 <View style={styles.emptyChartBox}>
                   <Ionicons name="pie-chart-outline" size={40} color={colors.shadow} />
                   <CalmText variant="bodyBold" size={14} color={colors.surface} style={{ marginTop: 8 }}>
-                    ยังไม่มีสินทรัพย์ในพอร์ต
+                    {t('portfolio.emptyPortfolio')}
                   </CalmText>
                 </View>
               ) : (
@@ -837,7 +837,7 @@ export const Portfolio: React.FC<PortfolioProps> = ({
                       return (
                         <View style={styles.centerLabelBox}>
                           <CalmText variant="monoRegular" size={10} color={colors.shadow}>
-                            {activeCategoryFilter === 'ALL' ? 'ทั้งพอร์ต' : activeCategoryFilter}
+                            {activeCategoryFilter === 'ALL' ? t('portfolio.centerAll') : activeCategoryFilter}
                           </CalmText>
                           <CalmText variant="display" size={28} color={colors.surface} style={{ marginTop: 2 }}>
                             {isPrivateMode ? '฿••••••' : formattedAmount}
@@ -873,13 +873,13 @@ export const Portfolio: React.FC<PortfolioProps> = ({
             {/* Section Header: Holdings Preview & Link to AssetsScreen */}
             <View style={styles.sectionHeaderRow}>
               <CalmText variant="display" size={22} color={colors.ink}>
-                สินทรัพย์หลัก
+                {t('portfolio.coreHoldings')}
               </CalmText>
               {onNavigateToAssets && (
                 <Pill
                   kind="ink"
                   size="md"
-                  label="ดูทั้งหมด →"
+                  label={t('portfolio.viewAll')}
                   onPress={() => onNavigateToAssets('HOLDINGS', activeCategoryFilter)}
                 />
               )}
@@ -890,17 +890,17 @@ export const Portfolio: React.FC<PortfolioProps> = ({
               <View style={styles.loadingBox}>
                 <ActivityIndicator size="small" color={colors.ink} />
                 <CalmText variant="monoRegular" size={12} color={colors.muted} style={{ marginTop: 8 }}>
-                  กำลังโหลดข้อมูล...
+                  {t('common.loading')}
                 </CalmText>
               </View>
             ) : filteredAssets.length === 0 ? (
               <Card shadow="md" padding={24} style={{ alignItems: 'center', justifyContent: 'center', marginVertical: 12 }}>
                 <Ionicons name="wallet-outline" size={44} color={colors.muted} />
                 <CalmText variant="bodyBold" size={15} color={colors.ink} style={{ marginTop: 8 }}>
-                  ไม่มีสินทรัพย์ในหมวดนี้
+                  {t('portfolio.emptyCategory')}
                 </CalmText>
                 <CalmText variant="monoRegular" size={11} color={colors.muted} style={{ marginTop: 4 }}>
-                  แตะปุ่ม + ด้านล่างเพื่อเพิ่มสินทรัพย์ใหม่
+                  {t('portfolio.emptyCategorySub')}
                 </CalmText>
               </Card>
             ) : (
@@ -934,7 +934,7 @@ export const Portfolio: React.FC<PortfolioProps> = ({
                         <Pill
                           kind="dashed"
                           size="sm"
-                          label="✎ แก้ไข"
+                          label={t('portfolio.editPill')}
                           onPress={() => {
                             setSelectedAssetForEdit(item);
                             setIsEditModalVisible(true);
@@ -972,12 +972,12 @@ export const Portfolio: React.FC<PortfolioProps> = ({
                       {/* Row 3: Shares info */}
                       <CalmText variant="monoRegular" size={11} color={colors.muted} style={{ marginTop: 4 }}>
                         {item.asset_type === 'CASH'
-                          ? (isPrivateMode ? 'เงินต้น ฿••••••' : `เงินต้น ฿${Number(item.market_value).toLocaleString()}`)
+                          ? (isPrivateMode ? t('portfolio.principalMasked') : t('portfolio.principalValue', { amount: Number(item.market_value).toLocaleString() }))
                           : isPrivateMode
-                            ? (item.asset_type === 'FUNDS' ? '•••• หน่วย' : '•••• หุ้น')
+                            ? (item.asset_type === 'FUNDS' ? t('portfolio.maskedUnits') : t('portfolio.maskedShares'))
                             : (item.asset_type === 'FUNDS'
-                              ? `${Number(item.net_shares).toLocaleString('th-TH', { maximumFractionDigits: 4 })} หน่วย`
-                              : `${Number(item.net_shares).toLocaleString('th-TH', { maximumFractionDigits: 4 })} หุ้น`)}
+                              ? t('portfolio.unitsValue', { units: Number(item.net_shares).toLocaleString('th-TH', { maximumFractionDigits: 4 }) })
+                              : t('portfolio.sharesValue', { shares: Number(item.net_shares).toLocaleString('th-TH', { maximumFractionDigits: 4 }) }))}
                       </CalmText>
                     </Card>
                   );
@@ -992,8 +992,8 @@ export const Portfolio: React.FC<PortfolioProps> = ({
                     <Ionicons name="receipt-outline" size={16} color={colors.accent} />
                     <CalmText variant="mono" size={12} color={colors.accent}>
                       {filteredAssets.length > 3
-                        ? `ดูสินทรัพย์ทั้งหมดอีก ${filteredAssets.length - 3} รายการ & ประวัติ →`
-                        : 'เปิดดูรายละเอียดและประวัติในแท็บสินทรัพย์ →'}
+                        ? t('portfolio.viewMoreAssets', { count: filteredAssets.length - 3 })
+                        : t('portfolio.openAssetsTab')}
                     </CalmText>
                   </TouchableOpacity>
                 )}
@@ -1011,12 +1011,12 @@ export const Portfolio: React.FC<PortfolioProps> = ({
             <Card variant="dark" shadow="lg" padding={18} style={{ marginBottom: 16 }}>
               <View style={styles.perfHeroTop}>
                 <CalmText variant="mono" size={11} color={colors.projected} style={{ letterSpacing: 0.4 }}>
-                  ผลตอบแทนสะสม (หุ้น & กองทุน)
+                  {t('portfolio.perfHeroTitle')}
                 </CalmText>
                 <Pill
                   kind="outlineDark"
                   size="sm"
-                  label={TIMEFRAMES.find((t) => t.id === timeframe)?.label || timeframe}
+                  label={t(`benchmarks.tf${timeframe}`)}
                 />
               </View>
 
@@ -1034,7 +1034,7 @@ export const Portfolio: React.FC<PortfolioProps> = ({
                 <Pill
                   kind={periodPL >= 0 ? 'accent' : 'lossDark'}
                   size="md"
-                  label={`${periodPL >= 0 ? 'กำไร ' : 'ขาดทุน '}${
+                  label={`${periodPL >= 0 ? t('portfolio.profitPrefix') : t('portfolio.lossPrefix')}${
                     isPrivateMode
                       ? '฿••••••'
                       : `${periodPL >= 0 ? '+' : ''}฿${Math.abs(periodPL).toLocaleString('th-TH', {
@@ -1044,7 +1044,7 @@ export const Portfolio: React.FC<PortfolioProps> = ({
                   }`}
                 />
                 <CalmText variant="monoRegular" size={11} color={colors.surface}>
-                  เทียบกับเงินต้นลงทุน {isPrivateMode ? '฿••••••' : `฿${investmentCost.toLocaleString('th-TH', {
+                  {t('portfolio.vsCostPrefix')}{isPrivateMode ? '฿••••••' : `฿${investmentCost.toLocaleString('th-TH', {
                     minimumFractionDigits: 0,
                     maximumFractionDigits: 0,
                   })}`}
@@ -1077,8 +1077,14 @@ export const Portfolio: React.FC<PortfolioProps> = ({
                       style={{ flexShrink: 1 }}
                     >
                       {comparisonResult.outperforming
-                        ? `พอร์ตของคุณชนะ ${selectedBenchmarkObj?.label} อยู่ +${comparisonResult.alphaPct.toFixed(1)}% (Outperforming)`
-                        : `พอร์ตของคุณตามหลัง ${selectedBenchmarkObj?.label} อยู่ ${Math.abs(comparisonResult.alphaPct).toFixed(1)}%`}
+                        ? t('portfolio.alphaOutperform', {
+                            benchmark: selectedBenchmarkObj ? t(`benchmarks.${selectedBenchmarkObj.id}_label`) : '',
+                            alpha: comparisonResult.alphaPct.toFixed(1),
+                          })
+                        : t('portfolio.alphaTrailing', {
+                            benchmark: selectedBenchmarkObj ? t(`benchmarks.${selectedBenchmarkObj.id}_label`) : '',
+                            alpha: Math.abs(comparisonResult.alphaPct).toFixed(1),
+                          })}
                     </CalmText>
                   </View>
                 ) : null}
@@ -1089,8 +1095,9 @@ export const Portfolio: React.FC<PortfolioProps> = ({
                   <View style={styles.perfPortfolioChip}>
                     <View style={styles.perfPortfolioChipSquare} />
                     <CalmText variant="mono" size={11} color={colors.ink}>
-                      พอร์ตของคุณ ({comparisonResult.portfolioReturnPct >= 0 ? '+' : ''}
-                      {comparisonResult.portfolioReturnPct.toFixed(1)}%)
+                      {t('portfolio.yourPortfolio', {
+                        pct: `${comparisonResult.portfolioReturnPct >= 0 ? '+' : ''}${comparisonResult.portfolioReturnPct.toFixed(1)}`,
+                      })}
                     </CalmText>
                   </View>
 
@@ -1109,7 +1116,7 @@ export const Portfolio: React.FC<PortfolioProps> = ({
                           ]}
                         />
                         <CalmText variant="mono" size={11} color={colors.ink} numberOfLines={1}>
-                          {selectedBenchmarkObj?.shortLabel || selectedBenchmarkObj?.label} ({comparisonResult.benchmarkReturnPct >= 0 ? '+' : ''}
+                          {selectedBenchmarkObj ? t(`benchmarks.${selectedBenchmarkObj.id}_short`) : ''} ({comparisonResult.benchmarkReturnPct >= 0 ? '+' : ''}
                           {comparisonResult.benchmarkReturnPct.toFixed(1)}%)
                         </CalmText>
                         <Ionicons
@@ -1135,7 +1142,7 @@ export const Portfolio: React.FC<PortfolioProps> = ({
                       activeOpacity={0.7}
                     >
                       <Ionicons name="add" size={13} color={colors.ink} />
-                      <CalmText variant="mono" size={11} color={colors.ink}>เปรียบเทียบ</CalmText>
+                      <CalmText variant="mono" size={11} color={colors.ink}>{t('portfolio.compareBtn')}</CalmText>
                       <Ionicons name="chevron-down" size={11} color={colors.ink} />
                     </TouchableOpacity>
                   )}
@@ -1259,14 +1266,14 @@ export const Portfolio: React.FC<PortfolioProps> = ({
             <View style={styles.rankingSection}>
               <View style={styles.sectionHeaderRow}>
                 <CalmText variant="display" size={18} color={colors.ink}>
-                  จัดอันดับผลตอบแทนรายสินทรัพย์ ({performanceRanking.length} รายการ)
+                  {t('portfolio.rankingTitle', { count: performanceRanking.length })}
                 </CalmText>
               </View>
 
               {performanceRanking.length === 0 ? (
                 <Card shadow="md" padding={24} style={{ alignItems: 'center' }}>
                   <CalmText variant="mono" size={12} color={colors.muted}>
-                    ยังไม่มีรายการสินทรัพย์ลงทุน
+                    {t('portfolio.emptyInvestments')}
                   </CalmText>
                 </Card>
               ) : (
@@ -1298,7 +1305,9 @@ export const Portfolio: React.FC<PortfolioProps> = ({
                               <Pill kind="outline" size="sm" label={item.asset_type} />
                             </View>
                             <CalmText variant="monoRegular" size={11} color={colors.muted}>
-                              มูลค่า {isPrivateMode ? '฿••••••' : `฿${mVal.toLocaleString('th-TH', { maximumFractionDigits: 0 })}`}
+                              {t('portfolio.marketValueLabel', {
+                                amount: isPrivateMode ? '฿••••••' : `฿${mVal.toLocaleString('th-TH', { maximumFractionDigits: 0 })}`,
+                              })}
                             </CalmText>
                           </View>
                         </View>
@@ -1360,11 +1369,11 @@ export const Portfolio: React.FC<PortfolioProps> = ({
         onRequestClose={() => setIsBenchmarkPickerVisible(false)}
       >
         <SheetFrame
-          title="เปรียบเทียบดัชนี"
+          title={t('portfolio.benchmarkModalTitle')}
           onClose={() => setIsBenchmarkPickerVisible(false)}
         >
           <CalmText variant="monoRegular" size={11} color={colors.muted} style={{ marginBottom: 14 }}>
-            เลือกดัชนีตลาดเพื่อเปรียบเทียบผลตอบแทนและวิเคราะห์ค่า Alpha ของพอร์ตคุณ
+            {t('portfolio.benchmarkModalSub')}
           </CalmText>
 
           {/* Benchmark Options */}
@@ -1406,10 +1415,10 @@ export const Portfolio: React.FC<PortfolioProps> = ({
                         size={14}
                         color={colors.ink}
                       >
-                        {b.label}
+                        {t(`benchmarks.${b.id}_label`)}
                       </CalmText>
                       <CalmText variant="monoRegular" size={11} color={colors.muted}>
-                        {b.name}
+                        {t(`benchmarks.${b.id}_name`)}
                       </CalmText>
                     </View>
                   </View>

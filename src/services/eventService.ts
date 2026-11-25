@@ -1,5 +1,12 @@
 // ระบบส่งสัญญาณแจ้งเตือนการเปลี่ยนแปลงข้อมูลพอร์ตการลงทุน (Event Bus) ข้ามหน้าจอแบบ Real-time โดยไม่ต้อง Unmount หน้าจอ
-type EventCallback = () => void;
+export type PortfolioEventSource = 'DASHBOARD' | 'PORTFOLIO' | 'ASSETS';
+
+export interface PortfolioRefreshMeta {
+  source?: PortfolioEventSource;
+  forcePrices?: boolean;
+}
+
+type EventCallback = (meta?: PortfolioRefreshMeta) => void;
 
 class PortfolioEventEmitter {
   private listeners: Set<EventCallback> = new Set();
@@ -19,10 +26,12 @@ class PortfolioEventEmitter {
   /**
    * ส่งสัญญาณแจ้งเตือนทุกหน้าจอที่กำลัง Mount อยู่ให้รีเฟรชข้อมูลใหม่
    */
-  emitRefresh(): void {
+  emitRefresh(meta?: PortfolioRefreshMeta | PortfolioEventSource): void {
+    const normalizedMeta: PortfolioRefreshMeta | undefined =
+      typeof meta === 'string' ? { source: meta } : meta;
     this.listeners.forEach((callback) => {
       try {
-        callback();
+        callback(normalizedMeta);
       } catch (err) {
         console.warn('[PortfolioEventEmitter] Error executing listener callback:', err);
       }

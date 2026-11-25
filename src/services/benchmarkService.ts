@@ -4,6 +4,7 @@ import { AssetSummary } from '../types/database';
 import { invokeStockProxy } from './proxyClient';
 import { supabase } from '../lib/supabase';
 import { getLocalDateString } from '../utils/dateUtils';
+import { translate } from '../i18n/core';
 
 export type BenchmarkType = 'NONE' | 'SET' | 'SP500' | 'NASDAQ';
 export type TimeframeType = '1M' | '3M' | '6M' | '1Y' | 'ALL';
@@ -576,7 +577,7 @@ export function getBenchmarkComparison(
     portfolioReturnPct: roundedPortfolioReturn,
     benchmarkReturnPct: roundedBenchmarkReturn,
     alphaPct: alpha,
-    benchmarkName: benchmarkObj?.label || 'ดัชนีตลาด',
+    benchmarkName: benchmarkObj?.label || translate('benchmarks.defaultMarketName'),
     outperforming: alpha >= 0,
     isLive,
   };

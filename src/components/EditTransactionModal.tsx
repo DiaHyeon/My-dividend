@@ -23,6 +23,7 @@ import { getLocalDateString } from '../utils/dateUtils';
 import { portfolioEvents } from '../services/eventService';
 import { colors, borderWidth, radii, fonts } from '../theme/tokens';
 import { DashedDivider } from './ui/DashedDivider';
+import { useTranslation } from '../i18n';
 
 export interface EnrichedTransaction extends Transaction {
   symbol: string;
@@ -45,6 +46,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   onClose,
   onSuccess,
 }) => {
+  const { t } = useTranslation();
   const [shares, setShares] = useState('');
   const [pricePerShare, setPricePerShare] = useState('');
   const [txDate, setTxDate] = useState('');
@@ -137,17 +139,17 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
   // Handle Save Transaction
   const handleSave = async () => {
     if (isNaN(parsedShares) || parsedShares <= 0) {
-      Alert.alert('ข้อมูลไม่ถูกต้อง', isDeposit ? 'กรุณาระบุยอดเงินฝากที่มากกว่า 0' : 'กรุณาระบุจำนวนหุ้นที่มากกว่า 0');
+      Alert.alert(t('common.invalidData'), isDeposit ? t('editTx.errInvalidDeposit') : t('editTx.errInvalidShares'));
       return;
     }
 
     if (!isDeposit && (isNaN(parsedPrice) || parsedPrice < 0)) {
-      Alert.alert('ข้อมูลไม่ถูกต้อง', 'กรุณาระบุราคาต่อหุ้นที่ถูกต้อง');
+      Alert.alert(t('common.invalidData'), t('editTx.errInvalidPrice'));
       return;
     }
 
     if (!txDate.trim()) {
-      Alert.alert('ข้อมูลไม่ครบถ้วน', 'กรุณาเลือกวันที่ทำรายการ');
+      Alert.alert(t('common.incompleteData'), t('editTx.errNoDate'));
       return;
     }
 
@@ -175,7 +177,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
       }
 
       if (error) {
-        throw new Error(error.message || 'ไม่สามารถบันทึกการแก้ไขได้');
+        throw new Error(error.message || t('editTx.errSaveFailed'));
       }
 
 
@@ -186,12 +188,12 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
         assetId: transaction.asset_id,
       });
 
-      Alert.alert('สำเร็จ', `อัปเดตรายการ ${transaction.symbol} เรียบร้อยแล้ว`);
+      Alert.alert(t('common.success'), t('editTx.successUpdate', { symbol: transaction.symbol }));
       portfolioEvents.emitRefresh();
       onSuccess();
       onClose();
     } catch (err: any) {
-      Alert.alert('เกิดข้อผิดพลาด', err.message || 'ไม่สามารถบันทึกการแก้ไขได้');
+      Alert.alert(t('common.error'), err.message || t('editTx.errSaveFailed'));
     } finally {
       setIsSubmitting(false);
     }
@@ -199,13 +201,23 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
 
   // Handle Delete Transaction
   const handleDelete = async () => {
+    const txAction =
+      transaction.type === 'SELL'
+        ? (isDeposit ? t('editTx.actionWithdraw') : t('editTx.actionSell'))
+        : (isDeposit ? t('editTx.actionDeposit') : t('editTx.actionBuy'));
     Alert.alert(
-      'ยืนยันการลบรายการ',
-      `คุณแน่ใจหรือไม่ที่จะลบรายการ ${transaction.type === 'SELL' ? (isDeposit ? 'ถอนเงิน' : 'ขาย') : (isDeposit ? 'ฝากเงิน' : 'ซื้อ')} ${transaction.symbol} จำนวน ${parsedShares.toLocaleString()} ${isDeposit ? 'บาท' : 'หุ้น'} ของวันที่ ${txDate}?`,
+      t('editTx.deleteConfirmTitle'),
+      t('editTx.deleteConfirmMsg', {
+        action: txAction,
+        symbol: transaction.symbol,
+        qty: parsedShares.toLocaleString(),
+        unit: isDeposit ? t('common.baht') : t('common.shares'),
+        date: txDate,
+      }),
       [
-        { text: 'ยกเลิก', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'ลบรายการนี้',
+          text: t('editTx.deleteBtn'),
           style: 'destructive',
           onPress: async () => {
             setIsDeleting(true);
@@ -229,7 +241,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 .eq('id', transaction.id);
 
               if (deleteErr) {
-                throw new Error(deleteErr.message || 'ไม่สามารถลบรายการได้');
+                throw new Error(deleteErr.message || t('editTx.errDeleteFailed'));
               }
 
               // 3. หากเป็นรายการเดียวของสินทรัพย์ นำออกจากพอร์ตอัตโนมัติ (ไม่ให้มี 0 หุ้นค้างใน Dashboard)
@@ -240,15 +252,15 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   .eq('id', transaction.asset_id);
                 // ยกเลิกการแจ้งเตือนวัน XD ที่ค้างอยู่ของสินทรัพย์นี้
                 await cancelRemindersForSymbol(transaction.symbol);
-                Alert.alert('สำเร็จ', `ลบรายการและนำ ${transaction.symbol} ออกจากพอร์ตเรียบร้อยแล้ว`);
+                Alert.alert(t('common.success'), t('editTx.deleteSuccessSingle', { symbol: transaction.symbol }));
               } else {
-                Alert.alert('สำเร็จ', 'ลบรายการเรียบร้อยแล้ว ระบบคำนวณต้นทุนเฉลี่ยและยอดคงเหลือใหม่ให้อัตโนมัติ');
+                Alert.alert(t('common.success'), t('editTx.deleteSuccessMulti'));
               }
               portfolioEvents.emitRefresh();
               onSuccess();
               onClose();
             } catch (err: any) {
-              Alert.alert('เกิดข้อผิดพลาด', err.message || 'ไม่สามารถลบรายการได้');
+              Alert.alert(t('common.error'), err.message || t('editTx.errDeleteFailed'));
             } finally {
               setIsDeleting(false);
             }
@@ -277,7 +289,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
           <View style={styles.sheetHeader}>
             <View style={{ flex: 1 }}>
               <View style={styles.headerTitleRow}>
-                <Text style={styles.sheetTitle}>แก้ไขรายการธุรกรรม</Text>
+                <Text style={styles.sheetTitle}>{t('editTx.title')}</Text>
                 <View
                   style={[
                     styles.typeBadge,
@@ -300,16 +312,16 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   >
                     {transaction.type === 'SELL'
                       ? isDeposit
-                        ? 'ถอนเงิน (WITHDRAW)'
-                        : 'ขาย (SELL)'
+                        ? t('assetsScreen.badgeWithdraw')
+                        : t('assetsScreen.badgeSell')
                       : isDeposit
-                      ? 'เงินฝาก (DEPOSIT)'
-                      : 'ซื้อ (BUY)'}
+                      ? t('assetsScreen.badgeDeposit')
+                      : t('assetsScreen.badgeBuy')}
                   </Text>
                 </View>
               </View>
               <Text style={styles.sheetSubtitle}>
-                {transaction.symbol} • {transaction.asset_type === 'STOCKS' ? 'หุ้น' : transaction.asset_type === 'FUNDS' ? 'กองทุน' : 'เงินฝาก'}
+                {transaction.symbol} • {transaction.asset_type === 'STOCKS' ? t('sparkline.stockBadge') : transaction.asset_type === 'FUNDS' ? t('sparkline.fundBadge') : t('sparkline.cashBadge')}
               </Text>
             </View>
             <TouchableOpacity style={styles.closeButton} onPress={onClose} activeOpacity={0.7}>
@@ -321,27 +333,27 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
 
           <ScrollView style={styles.scrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             {/* 1. Transaction Date Picker */}
-            <Text style={styles.fieldLabel}>วันที่ทำรายการ (Transaction Date) *</Text>
+            <Text style={styles.fieldLabel}>{t('editTx.txDateLabel')}</Text>
             <TouchableOpacity
               style={styles.datePickerBtn}
               onPress={() => setIsCalendarVisible(true)}
               activeOpacity={0.7}
             >
               <Ionicons name="calendar-outline" size={18} color="#1F7A52" />
-              <Text style={styles.datePickerText}>{txDate || 'เลือกวันที่ทำรายการ'}</Text>
+              <Text style={styles.datePickerText}>{txDate || t('editTx.selectDatePlaceholder')}</Text>
               <Ionicons name="chevron-forward" size={16} color={colors.muted} />
             </TouchableOpacity>
 
             {/* 2. Shares / Deposit Amount */}
             <Text style={styles.fieldLabel}>
-              {isDeposit ? 'ยอดเงินฝาก (บาท) *' : 'จำนวนหุ้น / หน่วยลงทุน *'}
+              {isDeposit ? t('editTx.depositAmountLabel') : t('editTx.sharesLabel')}
             </Text>
             <TextInput
               style={styles.input}
               value={shares}
               onChangeText={setShares}
               keyboardType="decimal-pad"
-              placeholder={isDeposit ? 'เช่น 50000' : 'เช่น 100'}
+              placeholder={isDeposit ? t('editTx.depositPlaceholder') : t('editTx.sharesPlaceholder')}
               placeholderTextColor="#94A3B8"
             />
 
@@ -349,7 +361,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
             {!isDeposit && (
               <>
                 <View style={styles.labelRow}>
-                  <Text style={styles.fieldLabelNoMargin}>ราคาต่อหุ้น / ต้นทุนต่อหน่วย *</Text>
+                  <Text style={styles.fieldLabelNoMargin}>{t('editTx.pricePerShareLabel')}</Text>
                   {isUS && (
                     <View style={styles.currencyPillGroup}>
                       <TouchableOpacity
@@ -378,13 +390,13 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   value={pricePerShare}
                   onChangeText={setPricePerShare}
                   keyboardType="decimal-pad"
-                  placeholder={currencyMode === 'USD' ? 'เช่น 150.25' : 'เช่น 35.50'}
+                  placeholder={currencyMode === 'USD' ? '150.25' : '35.50'}
                   placeholderTextColor="#94A3B8"
                 />
 
                 {isUS && currencyMode === 'USD' && rate > 0 && (
                   <Text style={styles.convertedHint}>
-                    💡 เรทประมาณการ: ฿{rate.toFixed(2)}/USD • แปลงเป็นเงินบาท: ฿{effectivePriceTHB.toFixed(2)}/หุ้น
+                    {t('editTx.fxHint', { rate: rate.toFixed(2), thb: effectivePriceTHB.toFixed(2) })}
                   </Text>
                 )}
               </>
@@ -393,14 +405,14 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
             {/* Live Volume Summary Box */}
             <View style={styles.summaryCard}>
               <View style={styles.summaryRow}>
-                <Text style={styles.summaryLabel}>มูลค่ารวมของรายการนี้:</Text>
+                <Text style={styles.summaryLabel}>{t('editTx.totalVolumeLabel')}</Text>
                 <Text style={styles.summaryValue}>
                   ฿{totalVolumeTHB.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </Text>
               </View>
               {isUS && totalVolumeUSD > 0 && (
                 <View style={styles.summaryRowSub}>
-                  <Text style={styles.summarySubLabel}>มูลค่าดอลลาร์:</Text>
+                  <Text style={styles.summarySubLabel}>{t('editTx.usdVolumeLabel')}</Text>
                   <Text style={styles.summarySubValue}>
                     ${totalVolumeUSD.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </Text>
@@ -421,7 +433,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 ) : (
                   <>
                     <Ionicons name="checkmark-circle-outline" size={20} color={colors.accent} />
-                    <Text style={styles.saveButtonText}>บันทึกการแก้ไข</Text>
+                    <Text style={styles.saveButtonText}>{t('common.saveChanges')}</Text>
                   </>
                 )}
               </TouchableOpacity>
@@ -437,7 +449,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                 ) : (
                   <>
                     <Ionicons name="trash-outline" size={18} color={colors.lossOnLight} />
-                    <Text style={styles.deleteButtonText}>ลบรายการนี้</Text>
+                    <Text style={styles.deleteButtonText}>{t('editTx.deleteBtn')}</Text>
                   </>
                 )}
               </TouchableOpacity>
@@ -453,7 +465,7 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
         visible={isCalendarVisible}
         target="purchaseDate"
         currentDate={txDate}
-        title="เลือกวันที่ทำรายการ"
+        title={t('editTx.calendarTitle')}
         onClose={() => setIsCalendarVisible(false)}
         onSelectDate={(selected) => setTxDate(selected)}
       />

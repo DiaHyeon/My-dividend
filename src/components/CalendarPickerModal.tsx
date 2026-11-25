@@ -12,6 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { getLocalDateString } from '../utils/dateUtils';
 import { colors, borderWidth, radii, fonts } from '../theme/tokens';
 import { DashedDivider } from './ui/DashedDivider';
+import { useTranslation, formatCalendarMonthYear } from '../i18n';
 
 export interface CalendarPickerModalProps {
   visible: boolean;
@@ -22,11 +23,6 @@ export interface CalendarPickerModalProps {
   onSelectDate: (isoDate: string) => void;
 }
 
-const THAI_MONTHS = [
-  'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
-  'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'
-];
-
 export const CalendarPickerModal: React.FC<CalendarPickerModalProps> = ({
   visible,
   target = 'purchaseDate',
@@ -35,6 +31,7 @@ export const CalendarPickerModal: React.FC<CalendarPickerModalProps> = ({
   onClose,
   onSelectDate,
 }) => {
+  const { language, t, dict } = useTranslation();
   const [calendarViewDate, setCalendarViewDate] = useState<Date>(() => new Date());
 
   useEffect(() => {
@@ -77,10 +74,10 @@ export const CalendarPickerModal: React.FC<CalendarPickerModalProps> = ({
       const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
 
       return [
-        { label: 'วันนี้', value: formatIso(today) },
-        { label: 'เมื่อวาน', value: formatIso(yesterday) },
-        { label: '1 สัปดาห์ก่อน', value: formatIso(oneWeekAgo) },
-        { label: 'ต้นเดือนนี้', value: formatIso(startOfMonth) },
+        { label: t('calendar.presetToday'), value: formatIso(today) },
+        { label: t('calendar.presetYesterday'), value: formatIso(yesterday) },
+        { label: t('calendar.preset1WeekAgo'), value: formatIso(oneWeekAgo) },
+        { label: t('calendar.presetStartOfMonth'), value: formatIso(startOfMonth) },
       ];
     } else {
       const plus30Days = new Date(today);
@@ -95,13 +92,13 @@ export const CalendarPickerModal: React.FC<CalendarPickerModalProps> = ({
       const endOfMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0);
 
       return [
-        { label: '+30 วัน', value: formatIso(plus30Days) },
-        { label: '+60 วัน', value: formatIso(plus60Days) },
-        { label: '+90 วัน', value: formatIso(plus90Days) },
-        { label: 'สิ้นเดือนนี้', value: formatIso(endOfMonth) },
+        { label: t('calendar.presetPlus30'), value: formatIso(plus30Days) },
+        { label: t('calendar.presetPlus60'), value: formatIso(plus60Days) },
+        { label: t('calendar.presetPlus90'), value: formatIso(plus90Days) },
+        { label: t('calendar.presetEndOfMonth'), value: formatIso(endOfMonth) },
       ];
     }
-  }, [target]);
+  }, [target, t]);
 
   const gridData = useMemo(() => {
     const year = calendarViewDate.getFullYear();
@@ -129,10 +126,10 @@ export const CalendarPickerModal: React.FC<CalendarPickerModalProps> = ({
   const headerTitle =
     title ||
     (target === 'purchaseDate'
-      ? 'เลือกวันที่เข้าซื้อ'
+      ? t('calendar.titlePurchase')
       : target === 'xdDate'
-      ? 'เลือกวัน XD คาดการณ์'
-      : 'เลือกวันที่');
+      ? t('calendar.titleXd')
+      : t('calendar.titleDefault'));
 
   const todayIso = getLocalDateString();
 
@@ -188,7 +185,7 @@ export const CalendarPickerModal: React.FC<CalendarPickerModalProps> = ({
               <Ionicons name="chevron-back" size={18} color={colors.ink} />
             </TouchableOpacity>
             <Text style={styles.monthYearText}>
-              {THAI_MONTHS[calendarViewDate.getMonth()]} {calendarViewDate.getFullYear() + 543}
+              {formatCalendarMonthYear(calendarViewDate, language)}
             </Text>
             <TouchableOpacity style={styles.navBtn} onPress={nextMonth} activeOpacity={0.7}>
               <Ionicons name="chevron-forward" size={18} color={colors.ink} />
@@ -197,7 +194,7 @@ export const CalendarPickerModal: React.FC<CalendarPickerModalProps> = ({
 
           {/* Weekday Header */}
           <View style={styles.weekRow}>
-            {['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'].map((day, idx) => (
+            {dict.calendar.weekdays.map((day, idx) => (
               <View key={day} style={styles.weekCol}>
                 <Text
                   style={[

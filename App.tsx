@@ -15,6 +15,7 @@ import { OfflineNoticeToast } from './src/components/OfflineNoticeToast';
 import { DashedDivider } from './src/components/ui/DashedDivider';
 import { CalmText } from './src/components/ui/CalmText';
 import { colors } from './src/theme/tokens';
+import { LanguageProvider, loadSavedLanguage, translate, useTranslation } from './src/i18n';
 
 // ปิดหน้าต่างแจ้งเตือน LogBox ทั้งหมดบนหน้าจอมือถือ
 LogBox.ignoreAllLogs(true);
@@ -63,7 +64,7 @@ class RootErrorBoundary extends Component<Props, State> {
       return (
         <SafeAreaView style={styles.errorContainer}>
           <ScrollView contentContainerStyle={styles.errorContent}>
-            <Text style={styles.errorHeader}>⚠️ พบข้อผิดพลาดในการแสดงผล</Text>
+            <Text style={styles.errorHeader}>{translate('app.renderErrorTitle')}</Text>
             <Text style={styles.errorMessage}>
               {this.state.error?.message || 'Unknown Error'}
             </Text>
@@ -73,7 +74,7 @@ class RootErrorBoundary extends Component<Props, State> {
               </View>
             )}
             <TouchableOpacity style={styles.retryButton} onPress={this.resetError}>
-              <Text style={styles.retryButtonText}>🔄 ลองใหม่อีกครั้ง (Retry)</Text>
+              <Text style={styles.retryButtonText}>{translate('app.renderErrorRetry')}</Text>
             </TouchableOpacity>
           </ScrollView>
         </SafeAreaView>
@@ -233,8 +234,13 @@ function MainNavigator() {
 
 export default function App() {
   const [fontsLoaded] = useCalmFonts();
+  const [langLoaded, setLangLoaded] = useState<boolean>(false);
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
+
+  useEffect(() => {
+    loadSavedLanguage().finally(() => setLangLoaded(true));
+  }, []);
 
   useEffect(() => {
     // ตรวจสอบเซสชันเริ่มต้น
@@ -261,24 +267,26 @@ export default function App() {
     };
   }, []);
 
-  if (!fontsLoaded) {
+  if (!fontsLoaded || !langLoaded) {
     return null;
   }
 
   return (
-    <SafeAreaProvider>
-      <RootErrorBoundary>
-        {authLoading ? (
-          <View style={styles.authLoadingContainer}>
-            <ActivityIndicator size="large" color="#10B981" />
-          </View>
-        ) : session ? (
-          <MainNavigator />
-        ) : (
-          <AuthScreen />
-        )}
-      </RootErrorBoundary>
-    </SafeAreaProvider>
+    <LanguageProvider>
+      <SafeAreaProvider>
+        <RootErrorBoundary>
+          {authLoading ? (
+            <View style={styles.authLoadingContainer}>
+              <ActivityIndicator size="large" color="#10B981" />
+            </View>
+          ) : session ? (
+            <MainNavigator />
+          ) : (
+            <AuthScreen />
+          )}
+        </RootErrorBoundary>
+      </SafeAreaProvider>
+    </LanguageProvider>
   );
 }
 

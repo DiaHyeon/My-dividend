@@ -7,6 +7,7 @@ import { CalmText } from './ui/CalmText';
 import { Pill } from './ui/Pill';
 import { DashedDivider } from './ui/DashedDivider';
 import { colors, trend } from '../theme/tokens';
+import { useTranslation } from '../i18n';
 
 interface HeroNetWorthCardProps {
   totalMarketValue: number;
@@ -47,6 +48,7 @@ export const HeroNetWorthCard: React.FC<HeroNetWorthCardProps> = React.memo(({
   onOpenAnnualComparison,
   formatMoney,
 }) => {
+  const { t } = useTranslation();
   const effectiveTotalReturn = totalReturn !== undefined ? totalReturn : (totalUnrealizedPL + totalDividendsReceived);
   const effectiveTotalReturnPercent = totalReturnPercent !== undefined
     ? totalReturnPercent
@@ -78,7 +80,7 @@ export const HeroNetWorthCard: React.FC<HeroNetWorthCardProps> = React.memo(({
       <View style={styles.heroTopRow}>
         <View style={styles.heroLabelContainer}>
           <CalmText variant="mono" size={11} color={colors.surface}>
-            มูลค่าพอร์ตรวม (Total Net Worth)
+            {t('hero.netWorthLabel')}
           </CalmText>
           <TouchableOpacity
             style={styles.heroEyeBtn}
@@ -119,10 +121,10 @@ export const HeroNetWorthCard: React.FC<HeroNetWorthCardProps> = React.memo(({
               <Ionicons name="cash-outline" size={13} color={colors.accent} />
               <CalmText variant="monoRegular" size={10} color={colors.projected} numberOfLines={1}>
                 {inflowFilter === 'ALL'
-                  ? 'กระแสเงินสดรับคาดการณ์/ปี'
+                  ? t('hero.inflowAll')
                   : inflowFilter === 'DIVIDENDS'
-                  ? 'เงินปันผลสุทธิคาดการณ์/ปี'
-                  : 'ดอกเบี้ยเงินฝากสุทธิคาดการณ์/ปี'}
+                  ? t('hero.inflowDiv')
+                  : t('hero.inflowInt')}
               </CalmText>
             </View>
             <CalmText
@@ -143,7 +145,7 @@ export const HeroNetWorthCard: React.FC<HeroNetWorthCardProps> = React.memo(({
                 kind="outlineDark"
                 size="sm"
                 onPress={onOpenAnnualComparison}
-                label={hasPriorYearData ? `${isPositiveGrowth ? '▲ +' : '▼ '}${yoyPercent.toFixed(1)}% YoY` : '✦ ปีแรก'}
+                label={hasPriorYearData ? `${isPositiveGrowth ? '▲ +' : '▼ '}${yoyPercent.toFixed(1)}% YoY` : t('hero.firstYearPill')}
               />
             </View>
           )}
@@ -153,7 +155,7 @@ export const HeroNetWorthCard: React.FC<HeroNetWorthCardProps> = React.memo(({
         <View style={styles.dualYieldRow}>
           <View style={styles.dualYieldItem}>
             <CalmText variant="monoRegular" size={10} color={colors.projected} numberOfLines={1}>
-              เฉลี่ยต่อเดือน
+              {t('hero.monthlyAvg')}
             </CalmText>
             <CalmText
               variant="mono"
@@ -164,13 +166,13 @@ export const HeroNetWorthCard: React.FC<HeroNetWorthCardProps> = React.memo(({
               minimumFontScale={0.75}
               style={{ marginTop: 1 }}
             >
-              {isPrivateMode ? '฿••••••' : `~${formatMoney(monthlyAvgInflow, 0)}/ด.`}
+              {isPrivateMode ? '฿••••••' : `~${formatMoney(monthlyAvgInflow, 0)}${t('common.perMonthShort')}`}
             </CalmText>
           </View>
           <View style={styles.dualYieldDivider} />
           <View style={styles.dualYieldItem}>
             <CalmText variant="monoRegular" size={10} color={colors.projected} numberOfLines={1}>
-              Current Yield
+              {t('hero.currentYield')}
             </CalmText>
             <CalmText variant="mono" size={11} color={colors.accent} numberOfLines={1} style={{ marginTop: 1 }}>
               {portfolioCurrentYield.toFixed(2)}%
@@ -179,7 +181,7 @@ export const HeroNetWorthCard: React.FC<HeroNetWorthCardProps> = React.memo(({
           <View style={styles.dualYieldDivider} />
           <View style={styles.dualYieldItem}>
             <CalmText variant="monoRegular" size={10} color={colors.projected} numberOfLines={1}>
-              Yield on Cost
+              {t('hero.yoc')}
             </CalmText>
             <CalmText variant="mono" size={11} color={colors.accent} numberOfLines={1} style={{ marginTop: 1 }}>
               {portfolioYoC.toFixed(2)}% 🚀
@@ -197,7 +199,7 @@ export const HeroNetWorthCard: React.FC<HeroNetWorthCardProps> = React.memo(({
       <View style={styles.heroBottomRow}>
         <View style={styles.heroStatItem}>
           <CalmText variant="monoRegular" size={10} color={colors.projected} numberOfLines={1}>
-            ต้นทุนรวม
+            {t('hero.totalCost')}
           </CalmText>
           <CalmText
             variant="mono"
@@ -216,7 +218,7 @@ export const HeroNetWorthCard: React.FC<HeroNetWorthCardProps> = React.memo(({
 
         <View style={styles.heroStatItem}>
           <CalmText variant="monoRegular" size={10} color={colors.projected} numberOfLines={1}>
-            P/L
+            {t('hero.pl')}
           </CalmText>
           <CalmText
             variant="mono"
@@ -240,7 +242,7 @@ export const HeroNetWorthCard: React.FC<HeroNetWorthCardProps> = React.memo(({
         <View style={styles.heroStatItem}>
           <View style={styles.statLabelWithIcon}>
             <CalmText variant="monoRegular" size={10} color={colors.projected} numberOfLines={1}>
-              ผลตอบแทนรวม
+              {t('hero.totalReturn')}
             </CalmText>
             <Ionicons name="sparkles" size={9} color={colors.accent} />
           </View>

@@ -20,6 +20,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { signInWithEmail, signUpWithEmail, resetPasswordForEmail } from '../services/authService';
 import { setUserDisplayName } from '../services/userService';
 import { colors, borderWidth, radii, fonts } from '../theme/tokens';
+import { useTranslation } from '../i18n';
 
 type AuthMode = 'SIGN_IN' | 'SIGN_UP' | 'FORGOT_PASSWORD';
 
@@ -31,6 +32,7 @@ interface StatusBannerInfo {
 
 export const AuthScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
+  const { language, setLanguage, t } = useTranslation();
   const [mode, setMode] = useState<AuthMode>('SIGN_IN');
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
@@ -116,7 +118,7 @@ export const AuthScreen: React.FC = () => {
   // เข้าสู่ระบบด้วย Email & Password
   const handleSignIn = async () => {
     if (!email.trim() || !password) {
-      Alert.alert('ข้อมูลไม่ครบถ้วน', 'กรุณากรอกอีเมลและรหัสผ่าน');
+      Alert.alert(t('common.incompleteData'), t('auth.errMissingCreds'));
       return;
     }
 
@@ -126,22 +128,22 @@ export const AuthScreen: React.FC = () => {
       if (error) {
         const errorMsg = error.message || '';
         if (isNetworkError(errorMsg)) {
-          Alert.alert('โหมดออฟไลน์', 'ไม่สามารถเชื่อมต่ออินเทอร์เน็ตได้ กรุณาตรวจสอบการเชื่อมต่อเครือข่ายก่อนเข้าสู่ระบบครับ');
+          Alert.alert(t('common.offlineMode'), t('auth.errOfflineSignIn'));
         } else if (errorMsg.toLowerCase().includes('email not confirmed')) {
           Alert.alert(
-            'กรุณายืนยันอีเมล / Verify Email ✉️',
-            `ส่งลิงก์ยืนยันไปที่ ${email.trim()} แล้ว กรุณากดยืนยันในอีเมล (ตรวจดูใน Spam) ก่อนเข้าสู่ระบบครับ\n\nPlease confirm your email via the link sent to your inbox/spam before signing in.`
+            t('auth.errEmailNotConfirmedTitle'),
+            t('auth.errEmailNotConfirmedMsg', { email: email.trim() })
           );
         } else {
-          Alert.alert('เข้าสู่ระบบไม่สำเร็จ', errorMsg || 'อีเมลหรือรหัสผ่านไม่ถูกต้อง');
+          Alert.alert(t('auth.errSignInFailedTitle'), errorMsg || t('auth.errSignInFailedMsg'));
         }
       }
     } catch (err: any) {
       const msg = err.message || '';
       if (isNetworkError(msg)) {
-        Alert.alert('โหมดออฟไลน์', 'ไม่สามารถเชื่อมต่ออินเทอร์เน็ตได้ กรุณาตรวจสอบการเชื่อมต่อเครือข่ายก่อนเข้าสู่ระบบครับ');
+        Alert.alert(t('common.offlineMode'), t('auth.errOfflineSignIn'));
       } else {
-        Alert.alert('เกิดข้อผิดพลาด', msg || 'ไม่สามารถเข้าสู่ระบบได้');
+        Alert.alert(t('common.error'), msg || t('auth.errSignInGeneric'));
       }
     } finally {
       setLoading(false);
@@ -151,12 +153,12 @@ export const AuthScreen: React.FC = () => {
   // สมัครสมาชิกใหม่
   const handleSignUp = async () => {
     if (!email.trim() || !password) {
-      Alert.alert('ข้อมูลไม่ครบถ้วน', 'กรุณากรอกอีเมลและรหัสผ่าน');
+      Alert.alert(t('common.incompleteData'), t('auth.errMissingCreds'));
       return;
     }
 
     if (password.length < 6) {
-      Alert.alert('รหัสผ่านสั้นเกินไป', 'รหัสผ่านต้องมีความยาวอย่างน้อย 6 ตัวอักษร');
+      Alert.alert(t('auth.errPasswordShortTitle'), t('auth.errPasswordShortMsg'));
       return;
     }
 
@@ -168,18 +170,18 @@ export const AuthScreen: React.FC = () => {
       if (error) {
         const errorMsg = error.message || '';
         if (isNetworkError(errorMsg)) {
-          Alert.alert('โหมดออฟไลน์', 'ไม่สามารถเชื่อมต่ออินเทอร์เน็ตได้ กรุณาตรวจสอบการเชื่อมต่อเครือข่ายก่อนสร้างบัญชีครับ');
+          Alert.alert(t('common.offlineMode'), t('auth.errOfflineSignUp'));
         } else if (
           errorMsg.toLowerCase().includes('already registered') ||
           errorMsg.toLowerCase().includes('already in use')
         ) {
           Alert.alert(
-            'อีเมลนี้มีอยู่ในระบบแล้ว 💡',
-            `อีเมล ${email.trim()} ถูกลงทะเบียนไว้แล้ว หากนี่คืออีเมลของคุณและคุณจำรหัสผ่านไม่ได้ สามารถกด "กู้คืนบัญชีนี้" เพื่อรับลิงก์ตั้งรหัสผ่านเข้าใช้งานได้ทันทีครับ`,
+            t('auth.errEmailExistsTitle'),
+            t('auth.errEmailExistsMsg', { email: email.trim() }),
             [
-              { text: 'ใช้อีเมลอื่น', style: 'cancel' },
+              { text: t('auth.errUseOtherEmail'), style: 'cancel' },
               {
-                text: 'กู้คืนบัญชีนี้',
+                text: t('auth.errRecoverAccount'),
                 onPress: () => {
                   setMode('FORGOT_PASSWORD');
                 },
@@ -187,7 +189,7 @@ export const AuthScreen: React.FC = () => {
             ]
           );
         } else {
-          Alert.alert('สร้างบัญชีไม่สำเร็จ', errorMsg || 'ไม่สามารถสร้างบัญชีได้');
+          Alert.alert(t('auth.errSignUpFailedTitle'), errorMsg || t('auth.errSignUpGeneric'));
         }
       } else if (user) {
         if (nameToSave) {
@@ -195,15 +197,15 @@ export const AuthScreen: React.FC = () => {
         }
         if (session) {
           Alert.alert(
-            'สมัครสมาชิกสำเร็จ 🎉',
-            'ยินดีต้อนรับ! บัญชีของคุณถูกสร้างเรียบร้อยแล้วและเข้าสู่ระบบพอร์ตส่วนตัวของคุณแล้ว'
+            t('auth.signUpSuccessTitle'),
+            t('auth.signUpSuccessMsg')
           );
         } else {
           showBannerNotice(
             {
-              title: 'ยืนยันอีเมลของคุณ / Verify Email ✉️',
-              message: `ส่งลิงก์ยืนยันไปที่ ${email.trim()} แล้ว กรุณาตรวจสอบ Inbox หรือ Spam ก่อนเข้าสู่ระบบ`,
-              submessage: 'A confirmation link has been sent to your email. Please check your inbox or spam.',
+              title: t('auth.verifyBannerTitle'),
+              message: t('auth.verifyBannerMsg', { email: email.trim() }),
+              submessage: t('auth.verifyBannerSub'),
             },
             'SIGN_IN',
             2000
@@ -213,9 +215,9 @@ export const AuthScreen: React.FC = () => {
     } catch (err: any) {
       const msg = err.message || '';
       if (isNetworkError(msg)) {
-        Alert.alert('โหมดออฟไลน์', 'ไม่สามารถเชื่อมต่ออินเทอร์เน็ตได้ กรุณาตรวจสอบการเชื่อมต่อเครือข่ายก่อนสร้างบัญชีครับ');
+        Alert.alert(t('common.offlineMode'), t('auth.errOfflineSignUp'));
       } else {
-        Alert.alert('เกิดข้อผิดพลาด', msg || 'ไม่สามารถสร้างบัญชีได้');
+        Alert.alert(t('common.error'), msg || t('auth.errSignUpGeneric'));
       }
     } finally {
       setLoading(false);
@@ -225,12 +227,12 @@ export const AuthScreen: React.FC = () => {
   // ขอรีเซ็ตรหัสผ่าน (ลืมรหัสผ่าน) พร้อมระบบ Cooldown ป้องกันการสแปม
   const handleForgotPassword = async () => {
     if (!email.trim()) {
-      Alert.alert('กรุณาระบุอีเมล', 'กรุณากรอกอีเมลของคุณเพื่อรับลิงก์ตั้งรหัสผ่านใหม่');
+      Alert.alert(t('auth.errEnterEmailTitle'), t('auth.errEnterEmailMsg'));
       return;
     }
 
     if (resetCooldown > 0) {
-      Alert.alert('กรุณารอสักครู่', `กรุณารออีก ${resetCooldown} วินาที ก่อนส่งคำขอใหม่อีกครั้ง`);
+      Alert.alert(t('auth.errWaitTitle'), t('auth.errWaitMsg', { seconds: resetCooldown }));
       return;
     }
 
@@ -240,27 +242,27 @@ export const AuthScreen: React.FC = () => {
       if (error) {
         const errLower = (error.message || '').toLowerCase();
         if (isNetworkError(errLower)) {
-          Alert.alert('โหมดออฟไลน์', 'ไม่สามารถเชื่อมต่ออินเทอร์เน็ตได้ กรุณาตรวจสอบการเชื่อมต่อเครือข่ายก่อนส่งคำขอครับ');
+          Alert.alert(t('common.offlineMode'), t('auth.errOfflineForgot'));
         } else if (errLower.includes('rate limit') || errLower.includes('60 seconds')) {
           setResetCooldown(60);
-          Alert.alert('คำขอถี่เกินไป', 'ระบบอนุญาตให้ส่งลิงก์ได้ทุกๆ 60 วินาที กรุณารอสักครู่ก่อนลองใหม่');
+          Alert.alert(t('auth.errRateLimitTitle'), t('auth.errRateLimitMsg'));
         } else {
-          Alert.alert('ไม่สามารถส่งคำขอได้', error.message || 'เกิดข้อผิดพลาดในการส่งลิงก์');
+          Alert.alert(t('auth.errForgotFailedTitle'), error.message || t('auth.errForgotGeneric'));
         }
       } else {
         setResetCooldown(60); // เริ่ม Cooldown 60 วินาทีทันทีที่ส่งสำเร็จ
         Alert.alert(
-          'ส่งลิงก์เรียบร้อยแล้ว 📩',
-          `ระบบได้ส่งลิงก์สำหรับรีเซ็ตรหัสผ่านไปยัง ${email.trim()} เรียบร้อยแล้ว กรุณาตรวจสอบกล่องจดหมายของคุณ`,
-          [{ text: 'ไปหน้าเข้าสู่ระบบ', onPress: () => setMode('SIGN_IN') }]
+          t('auth.resetSentTitle'),
+          t('auth.resetSentMsg', { email: email.trim() }),
+          [{ text: t('auth.goToSignIn'), onPress: () => setMode('SIGN_IN') }]
         );
       }
     } catch (err: any) {
       const msg = err.message || '';
       if (isNetworkError(msg)) {
-        Alert.alert('โหมดออฟไลน์', 'ไม่สามารถเชื่อมต่ออินเทอร์เน็ตได้ กรุณาตรวจสอบการเชื่อมต่อเครือข่ายก่อนส่งคำขอครับ');
+        Alert.alert(t('common.offlineMode'), t('auth.errOfflineForgot'));
       } else {
-        Alert.alert('เกิดข้อผิดพลาด', msg || 'ไม่สามารถส่งลิงก์ได้');
+        Alert.alert(t('common.error'), msg || t('auth.errForgotGeneric'));
       }
     } finally {
       setLoading(false);
@@ -316,6 +318,30 @@ export const AuthScreen: React.FC = () => {
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
           >
+            {/* Top Language Switcher Row */}
+            <View style={styles.langRow}>
+              <View style={styles.langPillGroup}>
+                <TouchableOpacity
+                  style={[styles.langPillBtn, language === 'th' && styles.langPillBtnActive]}
+                  onPress={() => setLanguage('th')}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.langPillText, language === 'th' && styles.langPillTextActive]}>
+                    TH
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.langPillBtn, language === 'en' && styles.langPillBtnActive]}
+                  onPress={() => setLanguage('en')}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.langPillText, language === 'en' && styles.langPillTextActive]}>
+                    EN
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
             {/* Logo & App Title */}
             <View style={styles.brandHeader}>
               <View style={styles.logoBadge}>
@@ -327,9 +353,9 @@ export const AuthScreen: React.FC = () => {
               </View>
               <Text style={styles.appName}>My Dividend</Text>
               <Text style={styles.appTagline}>
-                {mode === 'SIGN_IN' && 'เข้าสู่ระบบเพื่อจัดการพอร์ตการลงทุนของคุณ'}
-                {mode === 'SIGN_UP' && 'สร้างพอร์ตส่วนตัวและเริ่มวางแผนรับเงินปันผล'}
-                {mode === 'FORGOT_PASSWORD' && 'กู้คืนรหัสผ่านเข้าใช้งานระบบ'}
+                {mode === 'SIGN_IN' && t('auth.taglineSignIn')}
+                {mode === 'SIGN_UP' && t('auth.taglineSignUp')}
+                {mode === 'FORGOT_PASSWORD' && t('auth.taglineForgot')}
               </Text>
             </View>
 
@@ -342,7 +368,7 @@ export const AuthScreen: React.FC = () => {
                   activeOpacity={0.8}
                 >
                   <Text style={[styles.tabText, mode === 'SIGN_IN' && styles.tabTextActive]}>
-                    เข้าสู่ระบบ
+                    {t('auth.tabSignIn')}
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
@@ -351,7 +377,7 @@ export const AuthScreen: React.FC = () => {
                   activeOpacity={0.8}
                 >
                   <Text style={[styles.tabText, mode === 'SIGN_UP' && styles.tabTextActive]}>
-                    สร้างบัญชีใหม่
+                    {t('auth.tabSignUp')}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -362,12 +388,12 @@ export const AuthScreen: React.FC = () => {
               {/* Display Name Input (Only on Sign Up) */}
               {mode === 'SIGN_UP' && (
                 <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>ชื่อของคุณ (Display Name)</Text>
+                  <Text style={styles.inputLabel}>{t('auth.displayNameLabel')}</Text>
                   <View style={styles.inputContainer}>
                     <Ionicons name="person-outline" size={20} color="#1F7A52" style={styles.inputIcon} />
                     <TextInput
                       style={styles.textInput}
-                      placeholder="เช่น สมชาย หรือ Bank"
+                      placeholder={t('auth.displayNamePlaceholder')}
                       placeholderTextColor="#8FAEA0"
                       value={displayName}
                       onChangeText={setDisplayName}
@@ -379,12 +405,12 @@ export const AuthScreen: React.FC = () => {
 
               {/* Email Input */}
               <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>อีเมล (Email)</Text>
+                <Text style={styles.inputLabel}>{t('auth.emailLabel')}</Text>
                 <View style={styles.inputContainer}>
                   <Ionicons name="mail-outline" size={20} color="#1F7A52" style={styles.inputIcon} />
                   <TextInput
                     style={styles.textInput}
-                    placeholder="เช่น yourname@gmail.com"
+                    placeholder={t('auth.emailPlaceholder')}
                     placeholderTextColor="#8FAEA0"
                     value={email}
                     onChangeText={setEmail}
@@ -399,10 +425,10 @@ export const AuthScreen: React.FC = () => {
               {mode !== 'FORGOT_PASSWORD' && (
                 <View style={styles.inputGroup}>
                   <View style={styles.passwordLabelRow}>
-                    <Text style={styles.inputLabel}>รหัสผ่าน (Password)</Text>
+                    <Text style={styles.inputLabel}>{t('auth.passwordLabel')}</Text>
                     {mode === 'SIGN_IN' && (
                       <TouchableOpacity onPress={() => setMode('FORGOT_PASSWORD')}>
-                        <Text style={styles.forgotPasswordText}>ลืมรหัสผ่าน?</Text>
+                        <Text style={styles.forgotPasswordText}>{t('auth.forgotPassword')}</Text>
                       </TouchableOpacity>
                     )}
                   </View>
@@ -410,7 +436,7 @@ export const AuthScreen: React.FC = () => {
                     <Ionicons name="lock-closed-outline" size={20} color="#1F7A52" style={styles.inputIcon} />
                     <TextInput
                       style={styles.textInput}
-                      placeholder="อย่างน้อย 6 ตัวอักษร"
+                      placeholder={t('auth.passwordPlaceholder')}
                       placeholderTextColor="#8FAEA0"
                       value={password}
                       onChangeText={setPassword}
@@ -452,12 +478,12 @@ export const AuthScreen: React.FC = () => {
                   <ActivityIndicator color={colors.accent} size="small" />
                 ) : (
                   <Text style={styles.submitButtonText}>
-                    {mode === 'SIGN_IN' && 'เข้าสู่ระบบ'}
-                    {mode === 'SIGN_UP' && 'สร้างบัญชีและเริ่มใช้งาน'}
+                    {mode === 'SIGN_IN' && t('auth.submitSignIn')}
+                    {mode === 'SIGN_UP' && t('auth.submitSignUp')}
                     {mode === 'FORGOT_PASSWORD' &&
                       (resetCooldown > 0
-                        ? `ส่งใหม่อีกครั้งได้ใน (${resetCooldown}s)`
-                        : 'ส่งลิงก์รีเซ็ตรหัสผ่าน')}
+                        ? t('auth.submitForgotCooldown', { seconds: resetCooldown })
+                        : t('auth.submitForgot'))}
                   </Text>
                 )}
               </TouchableOpacity>
@@ -470,7 +496,7 @@ export const AuthScreen: React.FC = () => {
                   activeOpacity={0.7}
                 >
                   <Ionicons name="arrow-back-outline" size={16} color={colors.ink} />
-                  <Text style={styles.backButtonText}>กลับไปหน้าเข้าสู่ระบบ</Text>
+                  <Text style={styles.backButtonText}>{t('auth.backToSignIn')}</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -479,7 +505,7 @@ export const AuthScreen: React.FC = () => {
             <View style={styles.securityBadge}>
               <Ionicons name="shield-checkmark" size={16} color="#1F7A52" />
               <Text style={styles.securityBadgeText}>
-                ระบบรักษาความปลอดภัยแยกพอร์ตเด็ดขาดด้วย Row Level Security (RLS)
+                {t('auth.securityBadge')}
               </Text>
             </View>
           </ScrollView>
@@ -502,6 +528,36 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 16,
     paddingBottom: 160,
+  },
+  langRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginBottom: 4,
+  },
+  langPillGroup: {
+    flexDirection: 'row',
+    backgroundColor: colors.surface,
+    borderWidth: borderWidth,
+    borderColor: colors.ink,
+    borderRadius: radii.pill,
+    padding: 2,
+    gap: 2,
+  },
+  langPillBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radii.pill,
+  },
+  langPillBtnActive: {
+    backgroundColor: colors.ink,
+  },
+  langPillText: {
+    fontSize: 11,
+    fontFamily: fonts.mono,
+    color: colors.ink,
+  },
+  langPillTextActive: {
+    color: colors.accent,
   },
   brandHeader: {
     alignItems: 'center',

@@ -11,6 +11,7 @@ import { syncAllUpcomingXdReminders } from './notificationService';
 import { getLocalDateString } from '../utils/dateUtils';
 import { detectCashFrequency } from './taxService';
 import { getSpecialScheduleIds } from '../components/AdjustDividendModal';
+import { translate } from '../i18n/core';
 
 export const MAX_CSV_IMPORT_ROWS = 500;
 
@@ -168,7 +169,7 @@ export function parseAndValidateCsv(csvContent: string): ParseResult {
     issues.push({
       rowNumber: 1,
       field: 'file_size',
-      message: `จำนวนรายการในไฟล์เกินกำหนด (พบ ${rawRows.length} รายการ, สูงสุด ${MAX_CSV_IMPORT_ROWS} รายการต่อไฟล์) กรุณาแบ่งไฟล์นำเข้า`,
+      message: translate('services.csvTooManyRows', { count: rawRows.length, max: MAX_CSV_IMPORT_ROWS }),
       level: 'error',
     });
     return {
@@ -191,7 +192,7 @@ export function parseAndValidateCsv(csvContent: string): ParseResult {
       issues.push({
         rowNumber: rowNum,
         field: 'symbol',
-        message: 'ไม่พบชื่อย่อสินทรัพย์ (Symbol ว่างเปล่า)',
+        message: translate('services.csvMissingSymbol'),
         level: 'error',
       });
       return;
@@ -220,7 +221,7 @@ export function parseAndValidateCsv(csvContent: string): ParseResult {
         rowNumber: rowNum,
         symbol: rawSymbol,
         field: 'shares',
-        message: `จำนวนหุ้นหรือยอดเงินฝากต้องมากกว่า 0 (พบ: ${sharesKey ? row[sharesKey] : 'ว่าง'})`,
+        message: translate('services.csvInvalidShares', { val: sharesKey ? String(row[sharesKey]) : translate('services.csvEmptyVal') }),
         level: 'error',
       });
       return;
@@ -237,7 +238,7 @@ export function parseAndValidateCsv(csvContent: string): ParseResult {
         rowNumber: rowNum,
         symbol: rawSymbol,
         field: 'cost_price',
-        message: `ราคาต้นทุนต่อหน่วยควรมากกว่า 0`,
+        message: translate('services.csvInvalidCost'),
         level: 'warning',
       });
     }
@@ -420,7 +421,7 @@ export async function importAssetRows(
           .single();
 
         if (assetErr || !newAsset) {
-          throw new Error(assetErr?.message || 'ไม่สามารถเพิ่มสินทรัพย์ได้');
+          throw new Error(assetErr?.message || translate('services.csvAddAssetError'));
         }
         assetId = newAsset.id;
       }
@@ -453,7 +454,7 @@ export async function importAssetRows(
       }
 
       if (txErr) {
-        throw new Error(txErr.message || 'ไม่สามารถบันทึกธุรกรรมได้');
+        throw new Error(txErr.message || translate('services.csvAddTxError'));
       }
 
 
@@ -565,7 +566,7 @@ export async function importAssetRows(
       successCount++;
     } catch (err: any) {
       failedCount++;
-      errors.push(`${item.symbol}: ${err.message || 'เกิดข้อผิดพลาดในการบันทึก'}`);
+      errors.push(`${item.symbol}: ${err.message || translate('services.csvSaveError')}`);
     }
   }
 

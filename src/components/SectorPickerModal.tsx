@@ -13,6 +13,7 @@ import { AssetType } from '../types/database';
 import { getSectorsForType, SectorDefinition } from '../services/sectorService';
 import { colors, borderWidth, radii, fonts } from '../theme/tokens';
 import { DashedDivider } from './ui/DashedDivider';
+import { useTranslation } from '../i18n';
 
 export interface SectorPickerModalProps {
   visible: boolean;
@@ -29,16 +30,17 @@ export const SectorPickerModal: React.FC<SectorPickerModalProps> = ({
   onSelectSector,
   onClose,
 }) => {
+  const { language, t } = useTranslation();
   if (!visible) return null;
 
   const sectors: SectorDefinition[] = getSectorsForType(assetType);
 
   const title =
     assetType === 'FUNDS'
-      ? 'เลือกประเภทกองทุน'
+      ? t('sectorPicker.titleFunds')
       : assetType === 'CASH'
-      ? 'เลือกประเภทบัญชีเงินฝาก'
-      : 'เลือกกลุ่มอุตสาหกรรม (Segment)';
+      ? t('sectorPicker.titleCash')
+      : t('sectorPicker.titleStocks');
 
   return (
     <Modal
@@ -89,9 +91,9 @@ export const SectorPickerModal: React.FC<SectorPickerModalProps> = ({
                     </View>
                     <View style={styles.textCol}>
                       <Text style={[styles.label, isSelected && styles.labelSelected]}>
-                        {sec.label}
+                        {language === 'en' ? sec.enLabel : sec.label}
                       </Text>
-                      {sec.enLabel && <Text style={styles.enLabel}>{sec.enLabel}</Text>}
+                      {language === 'th' && sec.enLabel && <Text style={styles.enLabel}>{sec.enLabel}</Text>}
                     </View>
                   </View>
                   {isSelected ? (

@@ -9,11 +9,13 @@ import { clear7DayHistoryCache } from './historyService';
 import { getLocalDateString, estimatePayoutDate, computeLearnedPayoutLag } from '../utils/dateUtils';
 import { detectCashFrequency } from './taxService';
 import { getSpecialScheduleIds } from '../components/AdjustDividendModal';
+import { portfolioEvents, PortfolioEventSource } from './eventService';
 
 const LAST_SYNC_DATE_KEY = '@my_dividend_last_price_sync_date';
 
-// Mutex lock to prevent duplicate concurrent network sync executions
-let isSyncInProgress = false;
+// Shared in-flight promise so concurrent callers await the same sync run instead of returning false early
+let activeSyncPromise: Promise<boolean> | null = null;
+let activeSyncForce = false;
 
 /**
  * บวกเดือนอย่างปลอดภัยโดยไม่เกิดปัญหา 31st-day overflow
@@ -240,17 +242,40 @@ export async function rollExpiredDividendSchedulesIfNeeded(assets: AssetSummary[
  */
 export async function syncDailyPricesIfNeeded(
   assets: AssetSummary[],
-  force: boolean = false
+  force: boolean = false,
+  source?: PortfolioEventSource
 ): Promise<boolean> {
   if (!assets || assets.length === 0) {
     return false;
   }
 
-  // Prevent multiple simultaneous sync requests (e.g. Overview & Holdings mounting together)
-  if (isSyncInProgress) {
-    return false;
+  // Wait for any in-flight sync instead of returning false early, so all mounted tabs get the updated result
+  if (activeSyncPromise) {
+    if (force && !activeSyncForce) {
+      await activeSyncPromise;
+    } else {
+      return await activeSyncPromise;
+    }
   }
 
+  activeSyncForce = force;
+  let runPromise!: Promise<boolean>;
+  runPromise = runDailyPriceSync(assets, force, source).finally(() => {
+    if (activeSyncPromise === runPromise) {
+      activeSyncPromise = null;
+      activeSyncForce = false;
+    }
+  });
+  activeSyncPromise = runPromise;
+
+  return await runPromise;
+}
+
+async function runDailyPriceSync(
+  assets: AssetSummary[],
+  force: boolean,
+  source?: PortfolioEventSource
+): Promise<boolean> {
   const todayKey = getLocalDateString();
 
   // If not forced and already synced today, skip external network calls
@@ -264,8 +289,6 @@ export async function syncDailyPricesIfNeeded(
       // Proceed on cache read error
     }
   }
-
-  isSyncInProgress = true;
 
   try {
     if (force) {
@@ -397,12 +420,15 @@ export async function syncDailyPricesIfNeeded(
       await AsyncStorage.setItem(LAST_SYNC_DATE_KEY, todayKey);
     }
 
-    return priceUpdates.length > 0 || schedulesRolledCount > 0;
+    const hasUpdates = priceUpdates.length > 0 || schedulesRolledCount > 0;
+    if (hasUpdates && source) {
+      portfolioEvents.emitRefresh({ source, forcePrices: force });
+    }
+
+    return hasUpdates;
   } catch (err: any) {
     console.warn('Daily price sync execution failed:', err?.message || err);
     return false;
-  } finally {
-    isSyncInProgress = false;
   }
 }
 

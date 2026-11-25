@@ -4,11 +4,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { subscribeOfflineNotice } from '../services/portfolioCacheService';
 import { colors, fonts, radii } from '../theme/tokens';
+import { useTranslation } from '../i18n';
 
 export const OfflineNoticeToast: React.FC = () => {
   const insets = useSafeAreaInsets();
+  const { t } = useTranslation();
   const [visible, setVisible] = useState<boolean>(false);
-  const [message, setMessage] = useState<string>('เชื่อมต่อไม่ได้ · แสดงข้อมูลล่าสุดในเครื่อง');
+  const [message, setMessage] = useState<string>(t('offline.defaultNotice'));
 
   const opacityAnim = useRef(new Animated.Value(0)).current;
   const translateYAnim = useRef(new Animated.Value(12)).current;
@@ -19,7 +21,7 @@ export const OfflineNoticeToast: React.FC = () => {
       if (customMessage) {
         setMessage(customMessage);
       } else {
-        setMessage('เชื่อมต่อไม่ได้ · แสดงข้อมูลล่าสุดในเครื่อง');
+        setMessage(t('offline.defaultNotice'));
       }
 
       if (hideTimerRef.current) {

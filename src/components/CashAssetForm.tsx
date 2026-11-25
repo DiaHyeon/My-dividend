@@ -15,6 +15,7 @@ import {
 } from '../services/taxService';
 import { getLocalDateString } from '../utils/dateUtils';
 import { colors, borderWidth, radii, fonts } from '../theme/tokens';
+import { useTranslation } from '../i18n';
 
 export interface CashAssetFormProps {
   accountName: string;
@@ -53,6 +54,7 @@ export const CashAssetForm: React.FC<CashAssetFormProps> = ({
   depositDate,
   onChangeDepositDate,
 }) => {
+  const { language, t } = useTranslation();
   const parsedDeposit = parseFloat(depositAmount) || 0;
   const parsedInterestRate = parseFloat(interestRate) || 0;
   const currentTaxPct = parseFloat(taxRatePercent) || 0;
@@ -111,19 +113,19 @@ export const CashAssetForm: React.FC<CashAssetFormProps> = ({
     <View style={styles.container}>
       {/* 1. Account / Bank Name */}
       <View style={styles.inputGroup}>
-        <Text style={styles.label}>ชื่อบัญชี / สถาบันการเงิน *</Text>
+        <Text style={styles.label}>{t('cashForm.accountNameLabel')}</Text>
         <TextInput
           style={styles.input}
           value={accountName}
           onChangeText={onChangeAccountName}
-          placeholder="เช่น Dime! Save (3.0%), Kept, K-eSavings, ฝากประจำ"
+          placeholder={t('cashForm.accountNamePlaceholder')}
           placeholderTextColor={colors.muted}
         />
       </View>
 
       {/* 2. Cash Segment Selector */}
       <View style={styles.inputGroup}>
-        <Text style={styles.label}>ประเภทบัญชีเงินฝาก (Segment)</Text>
+        <Text style={styles.label}>{t('cashForm.segmentLabel')}</Text>
         <View style={styles.sectorChipsContainer}>
           {getSectorsForType('CASH').map((sec) => (
             <TouchableOpacity
@@ -141,7 +143,7 @@ export const CashAssetForm: React.FC<CashAssetFormProps> = ({
                   selectedSector === sec.id && styles.sectorChipTextActive,
                 ]}
               >
-                {sec.label}
+                {language === 'en' ? sec.enLabel : sec.label}
               </Text>
             </TouchableOpacity>
           ))}
@@ -150,24 +152,24 @@ export const CashAssetForm: React.FC<CashAssetFormProps> = ({
 
       {/* 3. Deposit Amount & Interest Rate */}
       <View style={styles.inputGroup}>
-        <Text style={styles.label}>จำนวนเงินฝาก (฿ THB) *</Text>
+        <Text style={styles.label}>{t('cashForm.depositAmountLabel')}</Text>
         <TextInput
           style={[styles.input, styles.monoInput]}
           value={depositAmount}
           onChangeText={onChangeDepositAmount}
-          placeholder="ระบุจำนวนเงินฝาก เช่น 50000"
+          placeholder={t('cashForm.depositAmountPlaceholder')}
           placeholderTextColor={colors.muted}
           keyboardType="decimal-pad"
         />
       </View>
 
       <View style={styles.inputGroup}>
-        <Text style={styles.label}>อัตราดอกเบี้ยต่อปี (% p.a.) *</Text>
+        <Text style={styles.label}>{t('cashForm.interestRateLabel')}</Text>
         <TextInput
           style={[styles.input, styles.monoInput]}
           value={interestRate}
           onChangeText={onChangeInterestRate}
-          placeholder="เช่น 1.5, 2.2, 3.0"
+          placeholder={t('cashForm.interestRatePlaceholder')}
           placeholderTextColor={colors.muted}
           keyboardType="decimal-pad"
         />
@@ -177,15 +179,15 @@ export const CashAssetForm: React.FC<CashAssetFormProps> = ({
       {onChangeDepositDate && (
         <View style={styles.inputGroup}>
           <View style={styles.dateLabelRow}>
-            <Text style={styles.label}>วันที่เริ่มฝาก (ปี-เดือน-วัน)</Text>
-            <Text style={styles.dateHintText}>คำนวณดอกเบี้ยตามวันจริง</Text>
+            <Text style={styles.label}>{t('cashForm.depositDateLabel')}</Text>
+            <Text style={styles.dateHintText}>{t('cashForm.depositDateHint')}</Text>
           </View>
           <View style={styles.dateInputContainer}>
             <TextInput
               style={styles.dateInput}
               value={depositDate}
               onChangeText={onChangeDepositDate}
-              placeholder="YYYY-MM-DD เช่น 2026-10-15"
+              placeholder={t('cashForm.depositDatePlaceholder')}
               placeholderTextColor={colors.muted}
             />
             <Ionicons name="calendar-outline" size={18} color={colors.ink} />
@@ -195,12 +197,12 @@ export const CashAssetForm: React.FC<CashAssetFormProps> = ({
 
       {/* 4. Payout Frequency */}
       <View style={styles.inputGroup}>
-        <Text style={styles.label}>รอบการจ่ายดอกเบี้ย</Text>
+        <Text style={styles.label}>{t('cashForm.payoutFreqLabel')}</Text>
         <View style={styles.frequencyRow}>
           {[
-            { label: 'ทุกเดือน (Monthly)', value: 'MONTHLY' },
-            { label: 'ทุก 6 เดือน (มิ.ย./ธ.ค.)', value: 'SEMI_ANNUAL' },
-            { label: 'ปีละครั้ง (ธ.ค.)', value: 'ANNUAL' },
+            { label: t('cashForm.freqMonthly'), value: 'MONTHLY' },
+            { label: t('cashForm.freqSemiAnnual'), value: 'SEMI_ANNUAL' },
+            { label: t('cashForm.freqAnnual'), value: 'ANNUAL' },
           ].map((freq) => (
             <TouchableOpacity
               key={freq.value}
@@ -227,14 +229,14 @@ export const CashAssetForm: React.FC<CashAssetFormProps> = ({
       {/* 5. Withholding Tax Rate & 20,000 THB Rule */}
       <View style={styles.taxSectionCard}>
         <View style={styles.taxHeaderRow}>
-          <Text style={styles.taxSectionTitle}>ภาษีดอกเบี้ยหัก ณ ที่จ่าย (%)</Text>
+          <Text style={styles.taxSectionTitle}>{t('cashForm.taxRateTitle')}</Text>
           <TouchableOpacity
             style={[styles.autoTaxToggleBtn, isAutoCashTax && styles.autoTaxToggleBtnActive]}
             onPress={onToggleAutoTax}
             activeOpacity={0.7}
           >
             <Text style={styles.autoTaxToggleText}>
-              {isAutoCashTax ? '✦ คำนวณอัตโนมัติ (เกณฑ์ 20,000฿)' : '✎ กำหนดเอง'}
+              {isAutoCashTax ? t('cashForm.autoTaxBtn') : t('cashForm.manualTaxBtn')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -261,16 +263,15 @@ export const CashAssetForm: React.FC<CashAssetFormProps> = ({
                 ]}
               >
                 {cashTaxEval.isFixedDeposit
-                  ? 'เงินฝากประจำ: อัตราปกติหัก 15%'
+                  ? t('cashForm.taxFixedTitle')
                   : cashTaxEval.isExceededLimit
-                  ? 'ดอกเบี้ยเกินเกณฑ์ 20,000 บาท/ปี (หักภาษี 15%)'
-                  : 'ได้รับยกเว้นภาษี (ดอกเบี้ยไม่เกิน 20,000 บาท/ปี)'}
+                  ? t('cashForm.taxExceededTitle')
+                  : t('cashForm.taxFreeTitle')}
               </Text>
               <Text style={styles.taxAlertDetail}>{cashTaxEval.explanation}</Text>
               {!cashTaxEval.isFixedDeposit && !cashTaxEval.isExceededLimit && (
                 <Text style={styles.taxAlertQuota}>
-                  💡 โควตาดอกเบี้ยปลอดภาษีคงเหลือ: ฿
-                  {cashTaxEval.remainingLimit.toLocaleString('th-TH', { maximumFractionDigits: 2 })}
+                  {t('cashForm.remainingQuota', { amount: cashTaxEval.remainingLimit.toLocaleString('th-TH', { maximumFractionDigits: 2 }) })}
                 </Text>
               )}
             </View>
@@ -280,8 +281,8 @@ export const CashAssetForm: React.FC<CashAssetFormProps> = ({
         {/* Tax Override Pills */}
         <View style={styles.taxPillRow}>
           {[
-            { label: '0% ยกเว้น', value: '0' },
-            { label: '15% หัก ณ ที่จ่าย', value: '15' },
+            { label: t('cashForm.taxPill0'), value: '0' },
+            { label: t('cashForm.taxPill15'), value: '15' },
           ].map((pill) => (
             <TouchableOpacity
               key={pill.value}
@@ -309,7 +310,7 @@ export const CashAssetForm: React.FC<CashAssetFormProps> = ({
       {parsedDeposit > 0 && parsedInterestRate > 0 && (
         <View style={styles.cashPreviewCard}>
           <View style={styles.cashPreviewHeaderRow}>
-            <Text style={styles.cashPreviewHeaderTitle}>ประมาณการกระแสเงินสดดอกเบี้ย</Text>
+            <Text style={styles.cashPreviewHeaderTitle}>{t('cashForm.previewTitle')}</Text>
             <View
               style={[
                 styles.taxStatusBadge,
@@ -322,7 +323,7 @@ export const CashAssetForm: React.FC<CashAssetFormProps> = ({
                   currentTaxPct === 0 ? styles.taxStatusBadgeFreeText : styles.taxStatusBadgeTaxedText,
                 ]}
               >
-                {currentTaxPct === 0 ? 'ปลอดภาษี (0%)' : `หัก ณ ที่จ่าย ${currentTaxPct}%`}
+                {currentTaxPct === 0 ? t('cashForm.badgeTaxFree') : t('cashForm.badgeTaxed', { rate: currentTaxPct })}
               </Text>
             </View>
           </View>
@@ -334,7 +335,7 @@ export const CashAssetForm: React.FC<CashAssetFormProps> = ({
                 <View style={styles.firstCycleTitleGroup}>
                   <Ionicons name="time" size={15} color="#1F7A52" />
                   <Text style={styles.firstCycleLabel}>
-                    งวดแรกที่จะได้รับจริง ({firstPayout.daysLabel}):
+                    {t('cashForm.firstCycleLabel', { daysLabel: firstPayout.daysLabel })}
                   </Text>
                 </View>
                 <Text style={styles.firstCycleAmount}>
@@ -342,29 +343,29 @@ export const CashAssetForm: React.FC<CashAssetFormProps> = ({
                 </Text>
               </View>
               <Text style={styles.firstCycleHint}>
-                🕒 คำนวณดอกเบี้ยรายวันสะสม {firstPayout.daysHeld} วัน ({effectiveDepositDate} ถึง {nextScheduleDate}) ตามเกณฑ์ธนาคาร
+                {t('cashForm.firstCycleHint', { days: firstPayout.daysHeld, start: effectiveDepositDate, end: nextScheduleDate })}
               </Text>
             </View>
           )}
 
           <View style={styles.cashPreviewRow}>
-            <Text style={styles.cashPreviewLabel}>ดอกเบี้ยรวมก่อนหักภาษี (Gross):</Text>
+            <Text style={styles.cashPreviewLabel}>{t('cashForm.grossLabel')}</Text>
             <Text style={styles.cashPreviewMuted}>
-              ฿{grossAnnual.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} /ปี
+              ฿{grossAnnual.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {t('common.perYear')}
             </Text>
           </View>
 
           {currentTaxPct > 0 && (
             <View style={styles.cashPreviewRow}>
-              <Text style={styles.cashPreviewLabel}>ภาษีหัก ณ ที่จ่าย ({currentTaxPct}%):</Text>
+              <Text style={styles.cashPreviewLabel}>{t('cashForm.taxDeductionLabel', { rate: currentTaxPct })}</Text>
               <Text style={styles.cashPreviewTax}>
-                -฿{annualTax.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} /ปี
+                -฿{annualTax.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {t('common.perYear')}
               </Text>
             </View>
           )}
 
           <View style={[styles.cashPreviewRow, styles.cashPreviewTotalRow]}>
-            <Text style={styles.cashPreviewHighlightLabel}>ดอกเบี้ยรับสุทธิต่อปี (Net Inflow):</Text>
+            <Text style={styles.cashPreviewHighlightLabel}>{t('cashForm.netAnnualLabel')}</Text>
             <Text style={styles.cashPreviewHighlight}>
               ฿{netAnnual.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </Text>
@@ -372,10 +373,12 @@ export const CashAssetForm: React.FC<CashAssetFormProps> = ({
 
           <View style={styles.cashPreviewRow}>
             <Text style={styles.cashPreviewLabel}>
-              ดอกเบี้ยรับสุทธิต่องวดปกติ ({interestFrequency === 'MONTHLY' ? 'ต่อเดือน' : interestFrequency === 'SEMI_ANNUAL' ? 'งวดละ 6 เดือน' : 'ต่อปี'}):
+              {t('cashForm.netPeriodLabel', {
+                period: interestFrequency === 'MONTHLY' ? t('cashForm.periodMonthly') : interestFrequency === 'SEMI_ANNUAL' ? t('cashForm.periodSemiAnnual') : t('cashForm.periodAnnual'),
+              })}
             </Text>
             <Text style={styles.cashPreviewSub}>
-              ฿{netPerPeriod.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {firstPayout.isPartialCycle ? '(เต็มงวด)' : ''}
+              ฿{netPerPeriod.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {firstPayout.isPartialCycle ? t('cashForm.fullCycleSuffix') : ''}
             </Text>
           </View>
         </View>

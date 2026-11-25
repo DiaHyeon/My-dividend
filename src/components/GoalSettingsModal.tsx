@@ -17,6 +17,7 @@ import { Pill } from './ui/Pill';
 import { CalmText } from './ui/CalmText';
 import { CapsuleButton } from './ui/CapsuleButton';
 import { colors, fonts, inputStyle } from '../theme/tokens';
+import { useTranslation } from '../i18n';
 
 export const GOAL_STORAGE_KEY = '@mydividend_monthly_goal';
 
@@ -24,6 +25,8 @@ export interface GoalPreset {
   id: string;
   level: number;
   label: string;
+  labelKey: string;
+  descKey: string;
   icon: string;
   amount: number;
   description: string;
@@ -34,6 +37,8 @@ export const GOAL_PRESETS: GoalPreset[] = [
     id: 'lvl1',
     level: 1,
     label: 'Level 1: กาแฟ & อินเทอร์เน็ต',
+    labelKey: 'goalModal.presets.lvl1Label',
+    descKey: 'goalModal.presets.lvl1Desc',
     icon: 'cafe-outline',
     amount: 1000,
     description: '฿1,000 / เดือน (฿12,000/ปี)',
@@ -42,6 +47,8 @@ export const GOAL_PRESETS: GoalPreset[] = [
     id: 'lvl2',
     level: 2,
     label: 'Level 2: ค่าน้ำ-ค่าไฟ-ค่าเน็ต',
+    labelKey: 'goalModal.presets.lvl2Label',
+    descKey: 'goalModal.presets.lvl2Desc',
     icon: 'flash-outline',
     amount: 3000,
     description: '฿3,000 / เดือน (฿36,000/ปี)',
@@ -50,6 +57,8 @@ export const GOAL_PRESETS: GoalPreset[] = [
     id: 'lvl3',
     level: 3,
     label: 'Level 3: ค่าอาหาร & กินอยู่พื้นฐาน',
+    labelKey: 'goalModal.presets.lvl3Label',
+    descKey: 'goalModal.presets.lvl3Desc',
     icon: 'restaurant-outline',
     amount: 10000,
     description: '฿10,000 / เดือน (฿120,000/ปี)',
@@ -58,6 +67,8 @@ export const GOAL_PRESETS: GoalPreset[] = [
     id: 'lvl4',
     level: 4,
     label: 'Level 4: อิสรภาพการเงิน (Lean FIRE)',
+    labelKey: 'goalModal.presets.lvl4Label',
+    descKey: 'goalModal.presets.lvl4Desc',
     icon: 'sunny-outline',
     amount: 30000,
     description: '฿30,000 / เดือน (฿360,000/ปี)',
@@ -77,6 +88,7 @@ export const GoalSettingsModal: React.FC<GoalSettingsModalProps> = ({
   onClose,
   onSave,
 }) => {
+  const { t } = useTranslation();
   const [selectedPresetId, setSelectedPresetId] = useState<string>('lvl2');
   const [customAmountText, setCustomAmountText] = useState<string>('');
   const [isCustom, setIsCustom] = useState<boolean>(false);
@@ -136,14 +148,14 @@ export const GoalSettingsModal: React.FC<GoalSettingsModalProps> = ({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{ flex: 1 }}
       >
-        <SheetFrame title="ตั้งเป้าหมายเงินปันผล" onClose={onClose}>
+        <SheetFrame title={t('goalModal.title')} onClose={onClose}>
           <CalmText variant="monoRegular" size={12} color={colors.muted} style={{ marginBottom: 12 }}>
-            กำหนดเป้าหมายปันผล & ดอกเบี้ยเพื่อพิชิตในชีวิตจริง
+            {t('goalModal.subtitle')}
           </CalmText>
 
           <ScrollView style={styles.scrollArea} showsVerticalScrollIndicator={false}>
             <CalmText variant="bodyBold" size={13} color={colors.ink} style={{ marginBottom: 10 }}>
-              เลือกระดับเป้าหมาย (Milestone Presets)
+              {t('goalModal.presetsTitle')}
             </CalmText>
 
             {GOAL_PRESETS.map((preset) => {
@@ -170,10 +182,10 @@ export const GoalSettingsModal: React.FC<GoalSettingsModalProps> = ({
                     </View>
                     <View style={styles.presetTextCol}>
                       <CalmText variant="bodyBold" size={13} color={colors.ink}>
-                        {preset.label}
+                        {t(preset.labelKey)}
                       </CalmText>
                       <CalmText variant="monoRegular" size={11} color={colors.muted} style={{ marginTop: 2 }}>
-                        {preset.description}
+                        {t(preset.descKey)}
                       </CalmText>
                     </View>
                   </View>
@@ -206,10 +218,10 @@ export const GoalSettingsModal: React.FC<GoalSettingsModalProps> = ({
                 </View>
                 <View style={styles.presetTextCol}>
                   <CalmText variant="bodyBold" size={13} color={colors.ink}>
-                    กำหนดเป้าหมายเอง (Custom Target)
+                    {t('goalModal.customLabel')}
                   </CalmText>
                   <CalmText variant="monoRegular" size={11} color={colors.muted} style={{ marginTop: 2 }}>
-                    ระบุตัวเลขบาทต่อเดือนที่ต้องการ
+                    {t('goalModal.customPlaceholder')}
                   </CalmText>
                 </View>
               </View>
@@ -227,14 +239,14 @@ export const GoalSettingsModal: React.FC<GoalSettingsModalProps> = ({
                 <TextInput
                   style={[styles.customTextInput, { fontFamily: fonts.mono }]}
                   keyboardType="numeric"
-                  placeholder="เช่น 5,000"
+                  placeholder={t('goalModal.customPlaceholder')}
                   placeholderTextColor={colors.muted}
                   value={customAmountText}
                   onChangeText={setCustomAmountText}
                   autoFocus
                 />
                 <CalmText variant="monoRegular" size={12} color={colors.muted} style={{ marginLeft: 6 }}>
-                  / เดือน
+                  {t('common.perMonth')}
                 </CalmText>
               </View>
             )}
@@ -245,12 +257,12 @@ export const GoalSettingsModal: React.FC<GoalSettingsModalProps> = ({
           {/* Action Footer */}
           <View style={styles.footer}>
             <View style={{ flex: 1 }}>
-              <CapsuleButton variant="surface" label="ยกเลิก" onPress={onClose} />
+              <CapsuleButton variant="surface" label={t('common.cancel')} onPress={onClose} />
             </View>
             <View style={{ flex: 1.5 }}>
               <CapsuleButton
                 variant="ink"
-                label="บันทึกเป้าหมาย"
+                label={t('goalModal.saveGoalBtn')}
                 icon={<Ionicons name="checkmark" size={16} color={colors.accent} />}
                 onPress={handleConfirm}
               />

@@ -10,6 +10,7 @@ export interface StockSuggestion {
 import { invokeStockProxy } from './proxyClient';
 import { getLocalDateString } from '../utils/dateUtils';
 import { registerSymbolCurrency } from './currencyService';
+import { translate } from '../i18n/core';
 
 export function normalizeExchange(rawExch: string): string {
   const upper = (rawExch || '').toUpperCase();
@@ -386,7 +387,7 @@ export async function fetchDividendAnalysis(
     latestDpu: 0,
     annualProjectedDpu: 0,
     frequency: 0,
-    frequencyLabel: 'ไม่มีประวัติจ่ายปันผล (Non-dividend)',
+    frequencyLabel: translate('services.freqNoHistory'),
     lastXdDate: null,
     projectedNextXdDates: [],
     rawHistory: [],
@@ -526,7 +527,7 @@ export async function fetchDividendAnalysis(
   const countInYear = recentPayouts.length;
 
   let frequency = 4;
-  let frequencyLabel = 'ทุกไตรมาส (Quarterly)';
+  let frequencyLabel = translate('services.freqQuarterly');
   let intervalMonths = 3;
 
   if (gapsInMonths.length >= 1) {
@@ -534,37 +535,37 @@ export async function fetchDividendAnalysis(
     const medianGap = gapsInMonths[Math.floor(gapsInMonths.length / 2)];
     if (medianGap <= 1.5) {
       frequency = 12;
-      frequencyLabel = 'รายเดือน (Monthly)';
+      frequencyLabel = translate('services.freqMonthly');
       intervalMonths = 1;
     } else if (medianGap <= 4.5) {
       frequency = 4;
-      frequencyLabel = 'ทุกไตรมาส (Quarterly)';
+      frequencyLabel = translate('services.freqQuarterly');
       intervalMonths = 3;
     } else if (medianGap <= 8) {
       frequency = 2;
-      frequencyLabel = 'ปีละ 2 ครั้ง (Semi-annual)';
+      frequencyLabel = translate('services.freqSemiAnnual');
       intervalMonths = 6;
     } else {
       frequency = 1;
-      frequencyLabel = 'ปีละ 1 ครั้ง (Annual)';
+      frequencyLabel = translate('services.freqAnnual');
       intervalMonths = 12;
     }
   } else if (countInYear >= 10) {
     frequency = 12;
-    frequencyLabel = 'รายเดือน (Monthly)';
+    frequencyLabel = translate('services.freqMonthly');
     intervalMonths = 1;
   } else if (countInYear >= 3 && countInYear <= 5) {
     frequency = 4;
-    frequencyLabel = 'ทุกไตรมาส (Quarterly)';
+    frequencyLabel = translate('services.freqQuarterly');
     intervalMonths = 3;
   } else if (countInYear === 2) {
     frequency = 2;
-    frequencyLabel = 'ปีละ 2 ครั้ง (Semi-annual)';
+    frequencyLabel = translate('services.freqSemiAnnual');
     intervalMonths = 6;
   } else {
     // Only 1 payout or sparse history
     frequency = 1;
-    frequencyLabel = isThai ? 'ปีละ 1 ครั้ง (Annual)' : 'ปีละ 1 ครั้ง (Annual) (ประมาณการ)';
+    frequencyLabel = isThai ? translate('services.freqAnnual') : translate('services.freqAnnualEst');
     intervalMonths = 12;
   }
 

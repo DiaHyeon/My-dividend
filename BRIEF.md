@@ -6,7 +6,7 @@ Technical specification and system architecture document for the My dividend app
 ## 1. Project Overview
 - **Project Name**: My dividend
 - **Target Platforms**: Android Mobile (tested and previewed via Expo Go) and Web Preview
-- **Core Stack**: Expo SDK 57 (React Native 0.86, React 19), TypeScript, Supabase (PostgreSQL, Row Level Security)
+- **Core Stack**: Expo SDK 58 (React Native 0.88, React 19.3), TypeScript, Supabase (PostgreSQL, Row Level Security)
 - **Primary Goal**: A streamlined, minimalist Dividend Tracker & Holding application designed specifically for Buy & Hold investors, categorizing 3 primary asset classes (Stocks, Mutual Funds, Cash/Fixed Income). It features 12-month net dividend and interest forecasting after withholding tax with automated rolling schedule renewals, advance ex-dividend (XD) reminders, real-time cross-tab state synchronization, authentic benchmark performance comparisons, automated US and Thai (SET) stock lookups with latest closing prices, Thai mutual fund NAV and dividend history integration via SEC Open API v2, and dual-currency purchase recording (USD to THB real-time conversion).
 
 ---
@@ -768,7 +768,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 - **In-App Sign-Up Verification Banner (`AuthScreen.tsx`)**: When a new account is registered requiring email verification, displays a prominent top-pinned Calm Mint banner (`colors.ink`, 2px `colors.accent`, 4px shadow) holding for 2.0 seconds with concise bilingual text (`ยืนยันอีเมลของคุณ / Verify Email ✉️`) before smoothly auto-transitioning to the Sign In tab, with 1-tap instant dismissal.
 - **Bilingual Email Guidance Alerts**: Concise bilingual alerts for unconfirmed email login attempts and verification reminders, eliminating lengthy obstructive text while preserving essential troubleshooting steps.
 - **Ex-Dividend (XD) Star Symbol (`notificationService.ts`)**: Formats all scheduled XD reminders with the Calm Mint star symbol `✦ [Symbol]` (e.g., `✦ [PTT] ขึ้นเครื่องหมาย XD พรุ่งนี้! ถือหุ้นไว้เพื่อรับสิทธิเงินปันผล`), replacing the yellow bell emoji `🔔` for sleek, minimalist, and premium brand aesthetics.
-- **Full-Bleed Seamless Splash Screen (`app.json`, `assets/splash-icon.png`)**: Pre-processed `assets/splash-icon.png` perimeter to eliminate white squircle corner artifacts with pure `#131E30` dark fill, paired with unified `backgroundColor: "#131E30"` across `app.json` (`splash`, `android.splash`, and `expo-splash-screen` plugin) for a 100% borderless launch experience.
+- **Full-Bleed Seamless Splash Screen (`app.json`, `assets/splash-icon.png`)**: Pre-processed `assets/splash-icon.png` perimeter to eliminate white squircle corner artifacts with pure `#131E30` dark fill, paired with unified `backgroundColor: "#131E30"` in `app.json` (`expo-splash-screen` plugin) for a 100% borderless launch experience.
 - **Git Hygiene for Design Materials (`.gitignore`)**: Added `calm-bundle/`, `docs/calm/`, and `*.html` to `.gitignore` and untracked them from repository history, ensuring external HTML prototypes and planning bundles remain strictly local and are never committed or pushed to GitHub.
 
 ---

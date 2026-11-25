@@ -30,6 +30,7 @@ import { getLocalDateString } from '../utils/dateUtils';
 import { portfolioEvents } from '../services/eventService';
 import { colors, borderWidth, radii, fonts, minHitSize } from '../theme/tokens';
 import { DashedDivider } from './ui/DashedDivider';
+import { useTranslation, formatDisplayDate, localizeFrequencyLabel } from '../i18n';
 
 interface AddAssetModalProps {
   visible?: boolean;
@@ -44,25 +45,13 @@ const ASSET_TYPES: { label: string; shortLabel: string; value: AssetType; icon: 
   { label: 'เงินฝาก (CASH)', shortLabel: 'เงินฝาก', value: 'CASH', icon: 'wallet-outline' },
 ];
 
-const formatReviewDate = (dateStr: string) => {
-  if (!dateStr) return '';
-  const parts = dateStr.split('-');
-  if (parts.length === 3) {
-    const y = parseInt(parts[0], 10);
-    const m = parseInt(parts[1], 10) - 1;
-    const d = parseInt(parts[2], 10);
-    const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
-    return `${d} ${months[m] || ''} ${y + 543}`;
-  }
-  return dateStr;
-};
-
 export const AddAssetModal: React.FC<AddAssetModalProps> = ({
   visible: controlledVisible,
   onClose: controlledOnClose,
   onSuccess,
   showFAB = true,
 }) => {
+  const { language, t } = useTranslation();
   const [internalVisible, setInternalVisible] = useState(false);
   const isVisible = controlledVisible !== undefined ? controlledVisible : internalVisible;
 
@@ -390,7 +379,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
       setIsFetchingPrice(true);
       setIsFetchingDividends(true);
       setDividendAnalysis(null);
-      setPriceNote(`กำลังดึง NAV ล่าสุดของ ${fundItem.symbol} จาก ก.ล.ต...`);
+      setPriceNote(t('addAsset.fetchingFundNav', { symbol: fundItem.symbol }));
 
       const [navResult, divAnalysis, secCategory] = await Promise.all([
         fetchFundNav(fundItem.projId, fundItem.symbol),
@@ -401,6 +390,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
       const finalSector = secCategory || initialSector;
       setSelectedSector(finalSector);
       const catDef = getSectorDefinition(finalSector, 'FUNDS');
+      const catLabel = language === 'en' ? catDef.enLabel : catDef.label;
 
       setIsFetchingPrice(false);
       setIsFetchingDividends(false);
@@ -408,11 +398,11 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
 
       const classMeta = detectFundClass(fundItem.symbol, fundItem.name);
       const classBadge = classMeta.isDividend
-        ? '🟡 [Class D จ่ายปันผล]'
+        ? t('addAsset.fundClassDivBadge')
         : classMeta.type === 'ACCUMULATION'
-        ? '⚪ [Class A สะสมมูลค่า]'
+        ? t('addAsset.fundClassAccBadge')
         : classMeta.type === 'TAX_SAVING'
-        ? `🟣 [ลดหย่อนภาษี ${classMeta.tokenText}]`
+        ? t('addAsset.fundClassTaxBadge', { token: classMeta.tokenText })
         : `[${classMeta.label}]`;
 
       if (navResult && navResult.latestNav) {
@@ -421,9 +411,20 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
         if (!costPrice.trim()) {
           setCostPrice(navStr);
         }
-        setPriceNote(`🇹🇭 ${fundItem.exchange || fundItem.amc} • ${classBadge} • ประเภท: ${catDef.label} • NAV ล่าสุด: ฿${navStr}${navResult.navDate ? ` (${navResult.navDate})` : ''}`);
+        setPriceNote(t('addAsset.fundNoteWithNav', {
+          exchange: fundItem.exchange || fundItem.amc,
+          classBadge,
+          category: catLabel,
+          nav: navStr,
+          date: navResult.navDate ? ` (${navResult.navDate})` : '',
+        }));
       } else {
-        setPriceNote(`🇹🇭 ${fundItem.exchange || fundItem.amc} • ${classBadge} • ประเภท: ${catDef.label} • ${fundItem.name}`);
+        setPriceNote(t('addAsset.fundNoteNoNav', {
+          exchange: fundItem.exchange || fundItem.amc,
+          classBadge,
+          category: catLabel,
+          name: fundItem.name,
+        }));
       }
 
       if (divAnalysis && divAnalysis.hasDividends) {
@@ -442,7 +443,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
     setIsFetchingPrice(true);
     setIsFetchingDividends(true);
     setDividendAnalysis(null);
-    setPriceNote(`กำลังดึงราคาและวิเคราะห์ปันผลของ ${item.symbol}...`);
+    setPriceNote(t('addAsset.fetchingStockNote', { symbol: item.symbol }));
 
     if (item.market === 'US') {
       setCurrency('USD');
@@ -471,7 +472,12 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
         setCostPrice(priceStr);
       }
       setPriceNote(
-        `${item.market === 'US' ? '🇺🇸 ' + item.exchange : '🇹🇭 ' + item.exchange} • ราคาปิดล่าสุด: ${item.currency === 'USD' ? '$' : '฿'}${price.toFixed(2)}`
+        t('addAsset.stockNoteWithPrice', {
+          flag: item.market === 'US' ? '🇺🇸' : '🇹🇭',
+          exchange: item.exchange,
+          curr: item.currency === 'USD' ? '$' : '฿',
+          price: price.toFixed(2),
+        })
       );
     } else {
       setPriceNote(`${item.market === 'US' ? '🇺🇸 ' + item.exchange : '🇹🇭 ' + item.exchange} • ${item.name}`);
@@ -493,11 +499,11 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
       const parsedDeposit = parseFloat(depositAmount);
 
       if (!trimmedAccount) {
-        Alert.alert('ข้อมูลไม่ครบถ้วน', 'กรุณากรอกชื่อบัญชี หรือสถาบันการเงิน');
+        Alert.alert(t('common.incompleteData'), t('addAsset.errNoAccount'));
         return;
       }
       if (isNaN(parsedDeposit) || parsedDeposit <= 0) {
-        Alert.alert('ข้อมูลไม่ถูกต้อง', 'กรุณากรอกจำนวนเงินฝากที่มากกว่า 0');
+        Alert.alert(t('common.invalidData'), t('addAsset.errInvalidDeposit'));
         return;
       }
       setIsReviewVisible(true);
@@ -510,22 +516,22 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
     const parsedCurrentPrice = currentPrice.trim() ? parseFloat(currentPrice) : parsedCostPrice;
 
     if (!trimmedSymbol) {
-      Alert.alert('ข้อมูลไม่ครบถ้วน', 'กรุณากรอกชื่อย่อสินทรัพย์ (Symbol)');
+      Alert.alert(t('common.incompleteData'), t('addAsset.errNoSymbol'));
       return;
     }
 
     if (isNaN(parsedShares) || parsedShares <= 0) {
-      Alert.alert('ข้อมูลไม่ถูกต้อง', 'กรุณากรอกจำนวนหุ้น/หน่วยที่มากกว่า 0');
+      Alert.alert(t('common.invalidData'), t('addAsset.errInvalidShares'));
       return;
     }
 
     if (isNaN(parsedCostPrice) || parsedCostPrice < 0) {
-      Alert.alert('ข้อมูลไม่ถูกต้อง', 'กรุณากรอกราคาต้นทุนให้ถูกต้อง');
+      Alert.alert(t('common.invalidData'), t('addAsset.errInvalidCost'));
       return;
     }
 
     if (isNaN(parsedCurrentPrice) || parsedCurrentPrice < 0) {
-      Alert.alert('ข้อมูลไม่ถูกต้อง', 'กรุณากรอกราคาปัจจุบันให้ถูกต้อง');
+      Alert.alert(t('common.invalidData'), t('addAsset.errInvalidPrice'));
       return;
     }
 
@@ -540,11 +546,11 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
       const parsedRate = parseFloat(interestRate);
 
       if (!trimmedAccount) {
-        Alert.alert('ข้อมูลไม่ครบถ้วน', 'กรุณากรอกชื่อบัญชี หรือสถาบันการเงิน');
+        Alert.alert(t('common.incompleteData'), t('addAsset.errNoAccount'));
         return;
       }
       if (isNaN(parsedDeposit) || parsedDeposit <= 0) {
-        Alert.alert('ข้อมูลไม่ถูกต้อง', 'กรุณากรอกจำนวนเงินฝากที่มากกว่า 0');
+        Alert.alert(t('common.invalidData'), t('addAsset.errInvalidDeposit'));
         return;
       }
 
@@ -585,7 +591,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
             .select()
             .single();
 
-          if (assetError || !newAsset) throw new Error(assetError?.message || 'ไม่สามารถบันทึกเงินฝากได้');
+          if (assetError || !newAsset) throw new Error(assetError?.message || t('addAsset.errSaveCash'));
           asset = newAsset;
         }
 
@@ -608,7 +614,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
           txError = retry.error;
         }
 
-        if (txError) throw new Error(txError.message || 'ไม่สามารถบันทึกยอดเงินฝากได้');
+        if (txError) throw new Error(txError.message || t('addAsset.errSaveCashTx'));
 
 
         // Insert interest schedules (clean previous projected schedules first if existing cash asset)
@@ -667,9 +673,9 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
         await setAssetCurrency(asset.id, 'THB');
 
         const alertMsg = isExistingCash
-          ? `บันทึกรายการฝากเงินเพิ่มในบัญชี ${trimmedAccount} จำนวน ฿${parsedDeposit.toLocaleString()} เรียบร้อยแล้ว (ระบบรวมยอดเงินฝากให้อัตโนมัติ)`
-          : `เพิ่มบัญชีเงินฝาก ${trimmedAccount} จำนวน ฿${parsedDeposit.toLocaleString()} เรียบร้อยแล้ว`;
-        Alert.alert('สำเร็จ', alertMsg);
+          ? t('addAsset.successCashExisting', { account: trimmedAccount, amount: parsedDeposit.toLocaleString() })
+          : t('addAsset.successCashNew', { account: trimmedAccount, amount: parsedDeposit.toLocaleString() });
+        Alert.alert(t('common.success'), alertMsg);
         resetForm();
         handleClose();
         portfolioEvents.emitRefresh();
@@ -680,9 +686,9 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                              err?.message?.toLowerCase().includes('fetch') ||
                              err?.message?.toLowerCase().includes('connection');
         if (isNetworkErr) {
-          Alert.alert('โหมดออฟไลน์', 'ไม่สามารถเชื่อมต่ออินเทอร์เน็ตได้ กรุณาเชื่อมต่อเครือข่ายก่อนบันทึกข้อมูล');
+          Alert.alert(t('common.offlineMode'), t('offline.writeBlocked'));
         } else {
-          Alert.alert('เกิดข้อผิดพลาด', err.message || 'ไม่สามารถบันทึกเงินฝากได้');
+          Alert.alert(t('common.error'), err.message || t('addAsset.errSaveCash'));
         }
       } finally {
         setIsSubmitting(false);
@@ -698,22 +704,22 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
     const parsedDpu = expectedDpu.trim() ? parseFloat(expectedDpu) : 0;
 
     if (!trimmedSymbol) {
-      Alert.alert('ข้อมูลไม่ครบถ้วน', 'กรุณากรอกชื่อย่อสินทรัพย์ (Symbol)');
+      Alert.alert(t('common.incompleteData'), t('addAsset.errNoSymbol'));
       return;
     }
 
     if (isNaN(parsedShares) || parsedShares <= 0) {
-      Alert.alert('ข้อมูลไม่ถูกต้อง', 'กรุณากรอกจำนวนหุ้น/หน่วยที่มากกว่า 0');
+      Alert.alert(t('common.invalidData'), t('addAsset.errInvalidShares'));
       return;
     }
 
     if (isNaN(parsedCostPrice) || parsedCostPrice < 0) {
-      Alert.alert('ข้อมูลไม่ถูกต้อง', 'กรุณากรอกราคาต้นทุนให้ถูกต้อง');
+      Alert.alert(t('common.invalidData'), t('addAsset.errInvalidCost'));
       return;
     }
 
     if (isNaN(parsedCurrentPrice) || parsedCurrentPrice < 0) {
-      Alert.alert('ข้อมูลไม่ถูกต้อง', 'กรุณากรอกราคาปัจจุบันให้ถูกต้อง');
+      Alert.alert(t('common.invalidData'), t('addAsset.errInvalidPrice'));
       return;
     }
 
@@ -777,7 +783,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
           .single();
 
         if (assetError || !newAsset) {
-          throw new Error(assetError?.message || 'ไม่สามารถเพิ่มสินทรัพย์ได้');
+          throw new Error(assetError?.message || t('addAsset.errSaveAsset'));
         }
         asset = newAsset;
       }
@@ -813,7 +819,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
       }
 
       if (txError) {
-        throw new Error(txError.message || 'ไม่สามารถบันทึกรายการซื้อได้');
+        throw new Error(txError.message || t('addAsset.errSaveBuyTx'));
       }
 
 
@@ -888,12 +894,12 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
       await setAssetCurrency(asset.id, currency);
 
       const alertMsg = isExisting
-        ? `บันทึกรายการซื้อเพิ่มใน ${trimmedSymbol} เรียบร้อยแล้ว (ระบบรวมจำนวนหุ้นและเฉลี่ยต้นทุนให้อัตโนมัติ)`
+        ? t('addAsset.successDca', { symbol: trimmedSymbol })
         : currency === 'USD'
-        ? `เพิ่มสินทรัพย์ ${trimmedSymbol} เข้าสู่พอร์ตแล้ว (ซื้อ $${parsedCostPrice.toFixed(2)} แปลงเป็น ฿${convertedCostPrice.toFixed(2)} ที่อัตรา ฿${rate.toFixed(2)}/USD)`
-        : `เพิ่มสินทรัพย์ ${trimmedSymbol} เข้าสู่พอร์ตเรียบร้อยแล้ว`;
+        ? t('addAsset.successNewUsd', { symbol: trimmedSymbol, usd: parsedCostPrice.toFixed(2), thb: convertedCostPrice.toFixed(2), rate: rate.toFixed(2) })
+        : t('addAsset.successNewThb', { symbol: trimmedSymbol });
 
-      Alert.alert('สำเร็จ', alertMsg);
+      Alert.alert(t('common.success'), alertMsg);
       resetForm();
       handleClose();
       portfolioEvents.emitRefresh();
@@ -904,9 +910,9 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                            err?.message?.toLowerCase().includes('fetch') ||
                            err?.message?.toLowerCase().includes('connection');
       if (isNetworkErr) {
-        Alert.alert('โหมดออฟไลน์', 'ไม่สามารถเชื่อมต่ออินเทอร์เน็ตได้ กรุณาเชื่อมต่อเครือข่ายก่อนบันทึกข้อมูล');
+        Alert.alert(t('common.offlineMode'), t('offline.writeBlocked'));
       } else {
-        Alert.alert('เกิดข้อผิดพลาด', err.message || 'ไม่สามารถบันทึกข้อมูลได้');
+        Alert.alert(t('common.error'), err.message || t('addAsset.errSaveGeneric'));
       }
     } finally {
       setIsSubmitting(false);
@@ -920,7 +926,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
           style={styles.fab}
           onPress={handleOpen}
           activeOpacity={0.85}
-          accessibilityLabel="เพิ่มสินทรัพย์"
+          accessibilityLabel={t('addAsset.fabAccessibility')}
         >
           <Ionicons name="add" size={28} color={colors.accent} />
         </TouchableOpacity>
@@ -936,7 +942,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
           behavior={Platform.OS === 'android' ? 'height' : 'padding'}
           style={styles.modalOverlay}
         >
-          <Pressable style={styles.backdropPressable} onPress={handleClose} accessibilityLabel="ปิด" />
+          <Pressable style={styles.backdropPressable} onPress={handleClose} accessibilityLabel={t('common.close')} />
           <View style={styles.sheetContainer}>
             {/* Grab handle */}
             <View style={styles.sheetHandle} />
@@ -944,15 +950,15 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
             {/* Header */}
             <View style={styles.sheetHeader}>
               <View>
-                <Text style={styles.sheetTitle}>เพิ่มสินทรัพย์ใหม่</Text>
-                <Text style={styles.sheetSubtitle}>บันทึกรายการเข้าพอร์ตการลงทุน</Text>
+                <Text style={styles.sheetTitle}>{t('addAsset.title')}</Text>
+                <Text style={styles.sheetSubtitle}>{t('addAsset.subtitle')}</Text>
               </View>
               <TouchableOpacity
                 onPress={handleClose}
                 style={styles.closeButton}
                 activeOpacity={0.7}
                 accessibilityRole="button"
-                accessibilityLabel="ปิด"
+                accessibilityLabel={t('common.close')}
               >
                 <Ionicons name="close" size={20} color={colors.ink} />
               </TouchableOpacity>
@@ -969,6 +975,12 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
               <View style={styles.typeSegmentContainer}>
                 {ASSET_TYPES.map((item) => {
                   const isSelected = assetType === item.value;
+                  const shortLabel =
+                    item.value === 'STOCKS'
+                      ? t('portfolio.catStocksShort')
+                      : item.value === 'FUNDS'
+                      ? t('portfolio.catFundsShort')
+                      : t('portfolio.catCashShort');
                   return (
                     <TouchableOpacity
                       key={item.value}
@@ -982,7 +994,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                         color={isSelected ? colors.accent : colors.ink}
                       />
                       <Text style={[styles.typeSegmentText, isSelected && styles.typeSegmentTextSelected]}>
-                        {item.shortLabel}
+                        {shortLabel}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -995,13 +1007,13 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                   <View style={styles.existingHoldingHeader}>
                     <Ionicons name="layers" size={15} color="#2563EB" />
                     <Text style={styles.existingHoldingTitle}>
-                      มีบัญชีนี้ในพอร์ตแล้ว (ยอดคงเหลือ ฿{existingHolding.shares.toLocaleString()})
+                      {t('addAsset.existingCashTitle', { amount: existingHolding.shares.toLocaleString() })}
                     </Text>
                   </View>
                   <Text style={styles.existingHoldingSubtitle}>
-                    การบันทึกครั้งนี้จะถือเป็น{' '}
-                    <Text style={{ fontWeight: '700', color: '#1E40AF' }}>การฝากเงินเพิ่ม (Deposit)</Text>{' '}
-                    ระบบจะรวมยอดเงินฝากเข้าบัญชีเดิมให้อัตโนมัติ
+                    {t('addAsset.existingCashSubPrefix')}
+                    <Text style={{ fontWeight: '700', color: '#1E40AF' }}>{t('addAsset.existingCashHighlight')}</Text>
+                    {t('addAsset.existingCashSubSuffix')}
                   </Text>
                 </View>
               )}
@@ -1042,7 +1054,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                   {/* Symbol with Suggestions */}
                   <View style={styles.symbolInputWrapper}>
                     <Text style={styles.label}>
-                      {assetType === 'FUNDS' ? 'ชื่อย่อกองทุน (Fund Symbol) *' : 'ชื่อย่อ / รหัสสินทรัพย์ (Symbol) *'}
+                      {assetType === 'FUNDS' ? t('addAsset.fundSymbolLabel') : t('addAsset.stockSymbolLabel')}
                     </Text>
                     <View style={styles.symbolSearchContainer}>
                       <Ionicons name="search" size={20} color="#4F6B5C" style={styles.symbolSearchIcon} />
@@ -1075,7 +1087,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                                   symbol: clean,
                                   rawSymbol: clean,
                                   name: clean,
-                                  amc: 'กองทุนรวมไทย',
+                                  amc: t('addAsset.defaultThaiFundAmc'),
                                   exchange: 'SEC',
                                   market: 'TH',
                                   currency: 'THB',
@@ -1087,8 +1099,8 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                         }}
                         placeholder={
                           assetType === 'FUNDS'
-                            ? 'เช่น K-USA, SCBDV, B-INNOTECH, KF-GTECH'
-                            : 'เช่น PTT, MCD, AAPL หรือชื่อสินทรัพย์นอกตลาด'
+                            ? t('addAsset.fundSymbolPlaceholder')
+                            : t('addAsset.stockSymbolPlaceholder')
                         }
                         placeholderTextColor="#4F6B5C"
                         autoCapitalize="characters"
@@ -1111,7 +1123,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                       <View style={styles.suggestionsContainer}>
                         <View style={styles.suggestionsHeader}>
                           <Text style={styles.suggestionsHeaderText}>
-                            {assetType === 'FUNDS' ? 'แนะนำกองทุนรวมไทย (ก.ล.ต.)' : 'แนะนำหุ้นตลาด US & SET'}
+                            {assetType === 'FUNDS' ? t('addAsset.suggestFundsHeader') : t('addAsset.suggestStocksHeader')}
                           </Text>
                           <TouchableOpacity onPress={() => setShowSuggestions(false)}>
                             <Ionicons name="close-circle" size={16} color="#94A3B8" />
@@ -1171,7 +1183,10 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                                           },
                                         ]}
                                       >
-                                        {getSectorDefinition(item.category, 'FUNDS').label.split(' ')[0]}
+                                        {(language === 'en'
+                                          ? getSectorDefinition(item.category, 'FUNDS').enLabel
+                                          : getSectorDefinition(item.category, 'FUNDS').label
+                                        ).split(' ')[0]}
                                       </Text>
                                     </View>
                                   ) : null}
@@ -1208,13 +1223,13 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                       <View style={styles.existingHoldingHeader}>
                         <Ionicons name="layers" size={15} color="#2563EB" />
                         <Text style={styles.existingHoldingTitle}>
-                          มีสินทรัพย์นี้ในพอร์ตแล้ว ({existingHolding.shares.toLocaleString()} หุ้น)
+                          {t('addAsset.existingAssetTitle', { shares: existingHolding.shares.toLocaleString() })}
                         </Text>
                       </View>
                       <Text style={styles.existingHoldingSubtitle}>
-                        ต้นทุนเฉลี่ยปัจจุบัน: ฿{existingHolding.avgCost.toFixed(2)} • การบันทึกครั้งนี้จะถือเป็น{' '}
-                        <Text style={{ fontWeight: '700', color: '#1E40AF' }}>การซื้อเพิ่ม (DCA)</Text>{' '}
-                        ระบบจะรวมจำนวนหุ้นและเฉลี่ยต้นทุนให้อัตโนมัติ
+                        {t('addAsset.existingAssetSubPrefix', { avgCost: existingHolding.avgCost.toFixed(2) })}
+                        <Text style={{ fontWeight: '700', color: '#1E40AF' }}>{t('addAsset.existingAssetHighlight')}</Text>
+                        {t('addAsset.existingAssetSubSuffix')}
                       </Text>
                     </View>
                   )}
@@ -1222,7 +1237,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                   {/* Segment / Category Selector for Stocks/Funds (Auto by default + Clickable badge) */}
                   <View style={styles.sectorHeaderRow}>
                     <Text style={styles.labelNoMargin}>
-                      {assetType === 'FUNDS' ? 'ประเภทกองทุน (Segment)' : 'กลุ่มอุตสาหกรรม (Segment)'}
+                      {assetType === 'FUNDS' ? t('addAsset.fundSegmentLabel') : t('addAsset.stockSegmentLabel')}
                     </Text>
                     {selectedSector ? (
                       <TouchableOpacity
@@ -1235,7 +1250,9 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                           style={styles.detectedSectorBadgeText}
                           numberOfLines={1}
                         >
-                          {getSectorDefinition(selectedSector, assetType).label}
+                          {language === 'en'
+                            ? getSectorDefinition(selectedSector, assetType).enLabel
+                            : getSectorDefinition(selectedSector, assetType).label}
                         </Text>
                         <Ionicons
                           name="chevron-down"
@@ -1249,7 +1266,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                   {/* Currency Selector (THB vs USD) */}
                   {assetType === 'STOCKS' && (
                     <>
-                      <Text style={styles.label}>สกุลเงินที่ซื้อ (Currency)</Text>
+                      <Text style={styles.label}>{t('addAsset.currencyLabel')}</Text>
                       <View style={styles.currencyToggleContainer}>
                         <TouchableOpacity
                           style={[styles.currencyBtn, currency === 'THB' && styles.currencyBtnActive]}
@@ -1261,7 +1278,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                             numberOfLines={1}
                             adjustsFontSizeToFit
                           >
-                            🇹🇭 บาทไทย (THB)
+                            {t('common.thbThaiLabel')}
                           </Text>
                         </TouchableOpacity>
                         <TouchableOpacity
@@ -1274,7 +1291,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                             numberOfLines={1}
                             adjustsFontSizeToFit
                           >
-                            🇺🇸 ดอลลาร์ (USD)
+                            {t('common.usdThaiLabel')}
                           </Text>
                         </TouchableOpacity>
                       </View>
@@ -1284,7 +1301,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                         <View style={styles.usdExchangeBox}>
                           <View style={styles.usdExchangeHeader}>
                             <Ionicons name="swap-horizontal" size={16} color={colors.ink} />
-                            <Text style={styles.usdExchangeTitle}>อัตราแลกเปลี่ยน (1 USD = กี่บาท)</Text>
+                            <Text style={styles.usdExchangeTitle}>{t('addAsset.fxRateTitle')}</Text>
                             {isFetchingRate && <ActivityIndicator size="small" color={colors.ink} />}
                           </View>
                           <View style={styles.usdExchangeInputRow}>
@@ -1303,14 +1320,14 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                               activeOpacity={0.7}
                             >
                               <Ionicons name="refresh" size={14} color={colors.ink} />
-                              <Text style={styles.fetchRateBtnText}>ดึงเรทสด</Text>
+                              <Text style={styles.fetchRateBtnText}>{t('addAsset.fetchRateBtn')}</Text>
                             </TouchableOpacity>
                           </View>
                           {costPrice.trim() && !isNaN(parseFloat(costPrice)) ? (
                             <Text style={styles.usdConvertedHint}>
-                              ≈ ฿{(parseFloat(costPrice) * (parseFloat(exchangeRate) || 34)).toFixed(2)} บาท/หุ้น
+                              {t('addAsset.fxCostHint', { price: (parseFloat(costPrice) * (parseFloat(exchangeRate) || 34)).toFixed(2) })}
                               {shares.trim() && !isNaN(parseFloat(shares))
-                                ? ` (ยอดรวม: ฿${(parseFloat(shares) * parseFloat(costPrice) * (parseFloat(exchangeRate) || 34)).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`
+                                ? t('addAsset.fxTotalHint', { total: (parseFloat(shares) * parseFloat(costPrice) * (parseFloat(exchangeRate) || 34)).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) })
                                 : ''}
                             </Text>
                           ) : null}
@@ -1323,7 +1340,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                   <View style={styles.row}>
                     <View style={styles.flexHalf}>
                       <Text style={styles.labelCompact}>
-                        {assetType === 'FUNDS' ? 'จำนวนหน่วย *' : 'จำนวนหุ้น *'}
+                        {assetType === 'FUNDS' ? t('addAsset.unitsLabel') : t('addAsset.sharesLabel')}
                       </Text>
                       <TextInput
                         style={styles.input}
@@ -1338,8 +1355,8 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                     <View style={styles.flexHalf}>
                       <Text style={styles.labelCompact}>
                         {assetType === 'FUNDS'
-                          ? 'NAV ต้นทุน (฿) *'
-                          : `ราคาต้นทุน (${currency === 'USD' ? '$' : '฿'}) *`}
+                          ? t('addAsset.costNavLabel')
+                          : t('addAsset.costPriceLabel', { curr: currency === 'USD' ? '$' : '฿' })}
                       </Text>
                       <TextInput
                         style={styles.input}
@@ -1358,8 +1375,8 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                       <View style={styles.labelRowCompact}>
                         <Text style={styles.labelCompact}>
                           {assetType === 'FUNDS'
-                            ? 'NAV ล่าสุด (฿)'
-                            : `ราคาตลาด (${currency === 'USD' ? '$' : '฿'})`}
+                            ? t('addAsset.latestNavLabel')
+                            : t('addAsset.marketPriceLabel', { curr: currency === 'USD' ? '$' : '฿' })}
                         </Text>
                         {isFetchingPrice && <ActivityIndicator size="small" color="#059669" />}
                       </View>
@@ -1367,7 +1384,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                         style={styles.input}
                         value={currentPrice}
                         onChangeText={setCurrentPrice}
-                        placeholder={assetType === 'FUNDS' ? 'NAV ต้นทุน' : 'ราคาต้นทุน'}
+                        placeholder={assetType === 'FUNDS' ? t('addAsset.costNavPlaceholder') : t('addAsset.costPricePlaceholder')}
                         placeholderTextColor="#94A3B8"
                         keyboardType="decimal-pad"
                       />
@@ -1375,8 +1392,8 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                     <View style={styles.flexGap} />
                     <View style={styles.flexHalf}>
                       <View style={styles.labelRowCompact}>
-                        <Text style={styles.labelCompact}>วันที่เข้าซื้อ</Text>
-                        <Text style={styles.dateHintMini}>สิทธิ์ XD</Text>
+                        <Text style={styles.labelCompact}>{t('addAsset.purchaseDateLabel')}</Text>
+                        <Text style={styles.dateHintMini}>{t('addAsset.xdRightHint')}</Text>
                       </View>
                       <View style={styles.datePickerInputContainer}>
                         <TextInput
@@ -1412,7 +1429,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                       <View style={styles.row}>
                         <View style={styles.flexHalf}>
                           <Text style={styles.labelCompact}>
-                            ปันผล/หุ้น ({currency === 'USD' ? '$' : '฿'})
+                            {t('addAsset.dpuPerShareLabel', { curr: currency === 'USD' ? '$' : '฿' })}
                           </Text>
                           <TextInput
                             style={styles.input}
@@ -1425,7 +1442,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                         </View>
                         <View style={styles.flexGap} />
                         <View style={styles.flexHalf}>
-                          <Text style={styles.labelCompact}>วัน XD คาดการณ์</Text>
+                          <Text style={styles.labelCompact}>{t('addAsset.xdDateLabel')}</Text>
                           <View style={styles.datePickerInputContainer}>
                             <TextInput
                               style={styles.datePickerInputField}
@@ -1452,11 +1469,13 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                           <View style={styles.smartDivHeader}>
                             <View style={styles.smartDivHeaderLeft}>
                               <Ionicons name="calculator" size={15} color={colors.ink} />
-                              <Text style={styles.smartDivTitle}>ประมาณการเงินปันผลสุทธิ</Text>
+                              <Text style={styles.smartDivTitle}>{t('addAsset.smartDivTitle')}</Text>
                             </View>
                             <View style={styles.smartDivBadge}>
                               <Text style={styles.smartDivBadgeText}>
-                                {dividendAnalysis?.frequencyLabel || `${dividendPreview.freq} ครั้ง/ปี`}
+                                {dividendAnalysis?.frequencyLabel
+                                  ? localizeFrequencyLabel(dividendAnalysis.frequencyLabel, language)
+                                  : t('addAsset.freqPerYear', { freq: dividendPreview.freq })}
                               </Text>
                             </View>
                           </View>
@@ -1467,7 +1486,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                               <>
                                 <View style={styles.smartDivBannerRow}>
                                   <Text style={styles.smartDivBannerLabel}>
-                                    ปันผลปีนี้ (เหลือ {dividendPreview.remainingRounds} รอบ)
+                                    {t('addAsset.remainingThisYear', { rounds: dividendPreview.remainingRounds })}
                                   </Text>
                                   <Text style={styles.smartDivBannerValue}>
                                     {dividendPreview.currSym}
@@ -1478,19 +1497,20 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                                   </Text>
                                 </View>
                                 <Text style={styles.smartDivBannerSub}>
-                                  ยอดก่อนภาษี {dividendPreview.currSym}
-                                  {dividendPreview.grossRemaining.toLocaleString('th-TH', {
-                                    minimumFractionDigits: 2,
-                                    maximumFractionDigits: 2,
+                                  {t('addAsset.beforeTaxSub', {
+                                    amount: `${dividendPreview.currSym}${dividendPreview.grossRemaining.toLocaleString('th-TH', {
+                                      minimumFractionDigits: 2,
+                                      maximumFractionDigits: 2,
+                                    })}`,
                                   })}
-                                  {dividendPreview.taxPct > 0 ? ` • หักภาษี ${dividendPreview.taxPct}%` : ''}
+                                  {dividendPreview.taxPct > 0 ? t('addAsset.taxSubSuffix', { tax: dividendPreview.taxPct }) : ''}
                                 </Text>
                               </>
                             ) : (
                               <View style={styles.smartDivPassedBox}>
                                 <Ionicons name="time-outline" size={14} color={colors.muted} />
                                 <Text style={styles.smartDivPassedText}>
-                                  เข้าซื้อหลัง XD ปีนี้ • รอรับรอบถัดไปปีหน้า
+                                  {t('addAsset.boughtAfterXd')}
                                 </Text>
                               </View>
                             )}
@@ -1499,7 +1519,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                           {/* Mini Stats Strip */}
                           <View style={styles.smartDivStatsRow}>
                             <View style={styles.smartDivStatCol}>
-                              <Text style={styles.smartDivStatLabel}>รับต่อรอบ (สุทธิ)</Text>
+                              <Text style={styles.smartDivStatLabel}>{t('addAsset.netPerCycle')}</Text>
                               <Text style={styles.smartDivStatValue}>
                                 {dividendPreview.currSym}
                                 {dividendPreview.netPerCycle.toLocaleString('th-TH', {
@@ -1511,7 +1531,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                             <View style={styles.smartDivDivider} />
                             <View style={styles.smartDivStatCol}>
                               <Text style={styles.smartDivStatLabel}>
-                                คาดการณ์เต็มปี ({dividendPreview.freq} รอบ)
+                                {t('addAsset.fullYearForecast', { freq: dividendPreview.freq })}
                               </Text>
                               <Text style={styles.smartDivStatValue}>
                                 {dividendPreview.currSym}
@@ -1528,22 +1548,22 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                           <View style={styles.smartDivHeader}>
                             <View style={styles.smartDivHeaderLeft}>
                               <Ionicons name="analytics-outline" size={15} color={colors.ink} />
-                              <Text style={styles.smartDivTitle}>วิเคราะห์ปันผลอัตโนมัติ</Text>
+                              <Text style={styles.smartDivTitle}>{t('addAsset.autoAnalysisTitle')}</Text>
                             </View>
                             <View style={styles.smartDivBadge}>
-                              <Text style={styles.smartDivBadgeText}>{dividendAnalysis.frequencyLabel}</Text>
+                              <Text style={styles.smartDivBadgeText}>{localizeFrequencyLabel(dividendAnalysis.frequencyLabel, language)}</Text>
                             </View>
                           </View>
                           <View style={styles.smartDivStatsRow}>
                             <View style={styles.smartDivStatCol}>
-                              <Text style={styles.smartDivStatLabel}>รอบล่าสุดต่อหุ้น</Text>
+                              <Text style={styles.smartDivStatLabel}>{t('addAsset.latestPerShare')}</Text>
                               <Text style={styles.smartDivStatValue}>
                                 {currency === 'USD' ? '$' : '฿'}{dividendAnalysis.latestDpu.toFixed(4)}
                               </Text>
                             </View>
                             <View style={styles.smartDivDivider} />
                             <View style={styles.smartDivStatCol}>
-                              <Text style={styles.smartDivStatLabel}>คาดการณ์ทั้งปี (Annual)</Text>
+                              <Text style={styles.smartDivStatLabel}>{t('addAsset.annualProjected')}</Text>
                               <Text style={[styles.smartDivStatValue, { color: '#059669' }]}>
                                 {currency === 'USD' ? '$' : '฿'}{dividendAnalysis.annualProjectedDpu.toFixed(4)}
                               </Text>
@@ -1557,7 +1577,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                         <View style={styles.taxHeaderRowCompact}>
                           <View style={styles.taxHeaderLeftCompact}>
                             <Ionicons name="receipt-outline" size={13} color="#475569" />
-                            <Text style={styles.labelCompact}>ภาษีหัก ณ ที่จ่าย (%)</Text>
+                            <Text style={styles.labelCompact}>{t('addAsset.withholdingTaxLabel')}</Text>
                           </View>
                           <View style={styles.taxInputInlineWrapper}>
                             <TextInput
@@ -1573,9 +1593,9 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                         </View>
                         <View style={styles.taxPillRowCompact}>
                           {[
-                            { label: '10% หุ้นไทย', value: '10' },
-                            { label: '15% US (W-8)', value: '15' },
-                            { label: '0% กองทุน/ยกเว้น', value: '0' },
+                            { label: t('addAsset.taxPresetThai'), value: '10' },
+                            { label: t('addAsset.taxPresetUs'), value: '15' },
+                            { label: t('addAsset.taxPresetZero'), value: '0' },
                           ].map((pill) => (
                             <TouchableOpacity
                               key={pill.value}
@@ -1615,7 +1635,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
             ) : (
               <>
                 <Ionicons name="checkmark-circle-outline" size={22} color={colors.accent} style={styles.submitIcon} />
-                <Text style={styles.submitButtonText}>บันทึกสินทรัพย์</Text>
+                <Text style={styles.submitButtonText}>{t('addAsset.saveAssetBtn')}</Text>
               </>
             )}
           </TouchableOpacity>
@@ -1627,7 +1647,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
         visible={isCalendarVisible}
         target={calendarTarget}
         currentDate={calendarTarget === 'purchaseDate' ? purchaseDate : xdDate}
-        title={calendarTarget === 'purchaseDate' ? 'เลือกวันที่เข้าซื้อ' : 'เลือกวัน XD คาดการณ์'}
+        title={calendarTarget === 'purchaseDate' ? t('calendar.titlePurchase') : t('calendar.titleXd')}
         onClose={() => setIsCalendarVisible(false)}
         onSelectDate={handleSelectCalendarDate}
       />
@@ -1646,7 +1666,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
         visible={isReviewVisible}
         transparent={true}
         animationType="fade"
-        onRequestClose={() => !isSubmitting && setIsReviewVisible(false)}
+        onRequestClose={() => { if (!isSubmitting) setIsReviewVisible(false); }}
       >
         <View style={styles.reviewModalOverlay}>
           <View style={styles.reviewCardContainer}>
@@ -1654,7 +1674,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
             <View style={styles.reviewHeader}>
               <View style={styles.reviewHeaderLeft}>
                 <Ionicons name="shield-checkmark" size={20} color="#059669" />
-                <Text style={styles.reviewTitle}>ตรวจทานก่อนบันทึก</Text>
+                <Text style={styles.reviewTitle}>{t('addAsset.reviewTitle')}</Text>
               </View>
               <View style={[
                 styles.reviewBadge,
@@ -1672,14 +1692,14 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                     ? styles.reviewBadgeTextDca
                     : styles.reviewBadgeTextBuy,
                 ]}>
-                  {assetType === 'CASH' ? 'ฝากเงิน (DEPOSIT)' : existingHolding ? 'ซื้อเพิ่ม (DCA)' : 'ซื้อใหม่ (BUY)'}
+                  {assetType === 'CASH' ? t('addAsset.reviewBadgeDeposit') : existingHolding ? t('addAsset.reviewBadgeDca') : t('addAsset.reviewBadgeBuy')}
                 </Text>
               </View>
             </View>
 
             {/* Hero Value Highlight Box */}
             <View style={styles.reviewHeroBox}>
-              <Text style={styles.reviewHeroLabel}>ยอดเงินลงทุนรวม (Total Value)</Text>
+              <Text style={styles.reviewHeroLabel}>{t('addAsset.reviewTotalValue')}</Text>
               <Text style={styles.reviewHeroValue}>
                 ฿{(
                   assetType === 'CASH'
@@ -1689,7 +1709,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
               </Text>
               {currency === 'USD' && assetType !== 'CASH' && (
                 <Text style={styles.reviewHeroSub}>
-                  ${((parseFloat(shares) || 0) * (parseFloat(costPrice) || 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (เรท ฿{(parseFloat(exchangeRate) || 34.0).toFixed(2)}/$)
+                  ${((parseFloat(shares) || 0) * (parseFloat(costPrice) || 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {t('addAsset.reviewRateNote', { rate: (parseFloat(exchangeRate) || 34.0).toFixed(2) })}
                 </Text>
               )}
             </View>
@@ -1697,60 +1717,63 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
             {/* Minimal 4-Row Summary List */}
             <View style={styles.reviewList}>
               <View style={styles.reviewRow}>
-                <Text style={styles.reviewRowLabel}>สินทรัพย์</Text>
+                <Text style={styles.reviewRowLabel}>{t('addAsset.reviewAssetLabel')}</Text>
                 <Text style={styles.reviewRowValBold}>
                   {assetType === 'CASH' ? symbol.trim() : symbol.trim().toUpperCase()}
                   <Text style={styles.reviewRowValSub}>
-                    {' • '}{assetType === 'STOCKS' ? 'หุ้น' : assetType === 'FUNDS' ? (
-                      detectFundClass(symbol).isDividend ? 'กองทุน (ปันผล 🟡 D)' : 'กองทุน (สะสม ⚪ A)'
-                    ) : 'เงินฝาก'}
+                    {' • '}{assetType === 'STOCKS' ? t('sparkline.stockBadge') : assetType === 'FUNDS' ? (
+                      detectFundClass(symbol).isDividend ? t('addAsset.reviewFundDiv') : t('addAsset.reviewFundAcc')
+                    ) : t('sparkline.cashBadge')}
                   </Text>
                 </Text>
               </View>
 
               <View style={styles.reviewRow}>
-                <Text style={styles.reviewRowLabel}>{assetType === 'CASH' ? 'ยอดเงินฝาก' : 'จำนวนหุ้น / หน่วย'}</Text>
+                <Text style={styles.reviewRowLabel}>{assetType === 'CASH' ? t('addAsset.reviewDepositAmtLabel') : t('addAsset.reviewSharesLabel')}</Text>
                 <Text style={styles.reviewRowValBold}>
                   {assetType === 'CASH'
-                    ? `฿${(parseFloat(depositAmount) || 0).toLocaleString()} บาท`
-                    : `${(parseFloat(shares) || 0).toLocaleString()} หุ้น`}
+                    ? `฿${(parseFloat(depositAmount) || 0).toLocaleString()} ${t('common.baht')}`
+                    : `${(parseFloat(shares) || 0).toLocaleString()} ${t('common.shares')}`}
                 </Text>
               </View>
 
               {assetType !== 'CASH' && (
                 <View style={styles.reviewRow}>
-                  <Text style={styles.reviewRowLabel}>ราคาต้นทุน</Text>
+                  <Text style={styles.reviewRowLabel}>{t('addAsset.reviewCostLabel')}</Text>
                   <Text style={styles.reviewRowValBold}>
                     {currency === 'USD'
                       ? `$${(parseFloat(costPrice) || 0).toFixed(2)} (~฿${((parseFloat(costPrice) || 0) * (parseFloat(exchangeRate) || 34.0)).toFixed(2)})`
-                      : `฿${(parseFloat(costPrice) || 0).toFixed(2)} / หุ้น`}
+                      : `฿${(parseFloat(costPrice) || 0).toFixed(2)} / ${t('common.shares')}`}
                   </Text>
                 </View>
               )}
 
               <View style={styles.reviewRow}>
-                <Text style={styles.reviewRowLabel}>วันที่ทำรายการ</Text>
+                <Text style={styles.reviewRowLabel}>{t('addAsset.reviewTxDateLabel')}</Text>
                 <Text style={styles.reviewRowValBold}>
-                  {formatReviewDate(assetType === 'CASH' ? (depositDate || getLocalDateString()) : (purchaseDate || getLocalDateString()))}
+                  {formatDisplayDate(assetType === 'CASH' ? (depositDate || getLocalDateString()) : (purchaseDate || getLocalDateString()), language)}
                 </Text>
               </View>
 
               {assetType === 'CASH' && (parseFloat(interestRate) || 0) > 0 && (
                 <View style={styles.reviewRow}>
-                  <Text style={styles.reviewRowLabel}>อัตราดอกเบี้ย</Text>
+                  <Text style={styles.reviewRowLabel}>{t('addAsset.reviewInterestRateLabel')}</Text>
                   <Text style={styles.reviewRowValBold}>
-                    {(parseFloat(interestRate) || 0).toFixed(2)}% ต่อปี ({interestFrequency === 'MONTHLY' ? 'ทุกเดือน' : interestFrequency === 'SEMI_ANNUAL' ? 'ราย 6 เดือน' : 'รายปี'})
+                    {t('addAsset.reviewInterestVal', {
+                      rate: (parseFloat(interestRate) || 0).toFixed(2),
+                      freq: interestFrequency === 'MONTHLY' ? t('addAsset.reviewFreqMonthly') : interestFrequency === 'SEMI_ANNUAL' ? t('addAsset.reviewFreqSemi') : t('addAsset.reviewFreqAnnual'),
+                    })}
                   </Text>
                 </View>
               )}
 
               {assetType !== 'CASH' && (parseFloat(expectedDpu) || 0) > 0 && (
                 <View style={styles.reviewRow}>
-                  <Text style={styles.reviewRowLabel}>ปันผลคาดการณ์</Text>
+                  <Text style={styles.reviewRowLabel}>{t('addAsset.reviewProjectedDivLabel')}</Text>
                   <Text style={styles.reviewRowValBold}>
                     {currency === 'USD'
                       ? `$${(parseFloat(expectedDpu) || 0).toFixed(4)} (~฿${((parseFloat(expectedDpu) || 0) * (parseFloat(exchangeRate) || 34.0)).toFixed(2)})`
-                      : `฿${(parseFloat(expectedDpu) || 0).toFixed(4)} / หุ้น`}
+                      : `฿${(parseFloat(expectedDpu) || 0).toFixed(4)} / ${t('common.shares')}`}
                   </Text>
                 </View>
               )}
@@ -1764,7 +1787,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                 disabled={isSubmitting}
                 activeOpacity={0.7}
               >
-                <Text style={styles.reviewCancelText}>กลับไปแก้ไข</Text>
+                <Text style={styles.reviewCancelText}>{t('addAsset.reviewBackEdit')}</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -1778,7 +1801,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                 ) : (
                   <>
                     <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
-                    <Text style={styles.reviewConfirmText}>ยืนยันบันทึก</Text>
+                    <Text style={styles.reviewConfirmText}>{t('addAsset.reviewConfirmSave')}</Text>
                   </>
                 )}
               </TouchableOpacity>

@@ -26,6 +26,7 @@ import { Card } from './ui/Card';
 import { CalmText } from './ui/CalmText';
 import { DashedDivider } from './ui/DashedDivider';
 import { colors, fonts } from '../theme/tokens';
+import { useTranslation } from '../i18n';
 
 interface CategoryBreakdownModalProps {
   visible: boolean;
@@ -49,7 +50,11 @@ interface SegmentGroup {
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
-const getShortSegmentLabel = (label: string): string => {
+const getShortSegmentLabel = (label: string, lang: 'th' | 'en'): string => {
+  if (lang === 'en') {
+    if (label.length > 11) return label.slice(0, 9) + '..';
+    return label;
+  }
   if (label.includes('เทคโนโลยี')) return 'เทคโนโลยี';
   if (label.includes('พลังงาน')) return 'พลังงาน';
   if (label.includes('การเงิน')) return 'การเงิน';
@@ -85,6 +90,7 @@ export const CategoryBreakdownModal: React.FC<CategoryBreakdownModalProps> = ({
   onClose,
   onEditAsset,
 }) => {
+  const { language, t } = useTranslation();
   const [segmentGroups, setSegmentGroups] = useState<SegmentGroup[]>([]);
   const [selectedSegmentId, setSelectedSegmentId] = useState<string | null>(null);
   const { isPrivate: isPrivateMode } = usePrivacyMode();
@@ -231,7 +237,7 @@ export const CategoryBreakdownModal: React.FC<CategoryBreakdownModalProps> = ({
     return {
       value: Math.max(0.1, roundedVal),
       color: group.definition.color,
-      segmentLabel: group.definition.label,
+      segmentLabel: language === 'en' ? group.definition.enLabel : group.definition.label,
       segmentColor: group.definition.color,
       strokeWidth: 2,
       strokeColor: colors.ink,
@@ -251,7 +257,7 @@ export const CategoryBreakdownModal: React.FC<CategoryBreakdownModalProps> = ({
     pieData.push({
       value: Math.max(0.1, roundedOther),
       color: colors.muted,
-      segmentLabel: 'อื่นๆ',
+      segmentLabel: t('common.other'),
       segmentColor: colors.muted,
       strokeWidth: 2,
       strokeColor: colors.ink,
@@ -275,10 +281,10 @@ export const CategoryBreakdownModal: React.FC<CategoryBreakdownModalProps> = ({
           <Ionicons name={categoryIcon} size={16} color={colors.ink} />
           <CalmText variant="monoRegular" size={12} color={colors.muted}>
             {categoryType === 'STOCKS'
-              ? 'สัดส่วนตามกลุ่มอุตสาหกรรม (Sectors)'
+              ? t('categoryModal.subStocks')
               : categoryType === 'FUNDS'
-              ? 'สัดส่วนตามประเภทกองทุน (Categories)'
-              : 'สัดส่วนตามประเภทบัญชีเงินฝาก'}
+              ? t('categoryModal.subFunds')
+              : t('categoryModal.subCash')}
           </CalmText>
         </View>
 
@@ -292,7 +298,7 @@ export const CategoryBreakdownModal: React.FC<CategoryBreakdownModalProps> = ({
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <View style={{ flex: 1, alignItems: 'center' }}>
                 <CalmText variant="monoRegular" size={11} color={colors.muted} style={{ marginBottom: 4 }}>
-                  มูลค่ารวม
+                  {t('categoryModal.totalValue')}
                 </CalmText>
                 <CalmText
                   variant="display"
@@ -307,7 +313,7 @@ export const CategoryBreakdownModal: React.FC<CategoryBreakdownModalProps> = ({
                     : `฿${totalMarketValue.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                 </CalmText>
                 <CalmText variant="monoRegular" size={10} color={colors.muted} style={{ marginTop: 2 }}>
-                  {categoryAssets.length} รายการ
+                  {t('common.itemsCount', { count: categoryAssets.length })}
                 </CalmText>
               </View>
 
@@ -315,15 +321,15 @@ export const CategoryBreakdownModal: React.FC<CategoryBreakdownModalProps> = ({
 
               <View style={{ flex: 1, alignItems: 'center' }}>
                 <CalmText variant="monoRegular" size={11} color={colors.muted} style={{ marginBottom: 4 }}>
-                  {categoryType === 'CASH' ? 'จำนวนบัญชี' : 'กำไร/ขาดทุน (P/L)'}
+                  {categoryType === 'CASH' ? t('categoryModal.accountCountLabel') : t('categoryModal.plLabel')}
                 </CalmText>
                 {categoryType === 'CASH' ? (
                   <>
                     <CalmText variant="display" size={20} color={colors.ink} numberOfLines={1}>
-                      {categoryAssets.length} บัญชี
+                      {t('common.accountsCount', { count: categoryAssets.length })}
                     </CalmText>
                     <CalmText variant="monoRegular" size={10} color={colors.muted} style={{ marginTop: 2 }}>
-                      เงินฝากดิจิทัล/ประจำ
+                      {t('categoryModal.digitalFixedSub')}
                     </CalmText>
                   </>
                 ) : (
@@ -366,25 +372,25 @@ export const CategoryBreakdownModal: React.FC<CategoryBreakdownModalProps> = ({
                     color={colors.ink}
                   />
                   <CalmText variant="bodyBold" size={13} color={colors.ink}>
-                    เกณฑ์ภาษีดอกเบี้ยเงินฝาก 20,000 บาท/ปี
+                    {t('categoryModal.taxQuotaTitle')}
                   </CalmText>
                 </View>
                 <Pill
                   kind={portfolioTaxSummary.isExceededLimit ? 'dashed' : 'accent'}
                   size="sm"
-                  label={portfolioTaxSummary.isExceededLimit ? '⚠️ เสียภาษี 15%' : '✅ ปลอดภาษี (0%)'}
+                  label={portfolioTaxSummary.isExceededLimit ? t('categoryModal.taxPill15') : t('categoryModal.taxPill0')}
                 />
               </View>
 
               <CalmText variant="monoRegular" size={11} color={colors.muted} style={{ lineHeight: 16, marginVertical: 8 }}>
-                เกณฑ์กรมสรรพากร: ดอกเบี้ยเงินฝากออมทรัพย์ทุกธนาคารรวมกันตลอดปีไม่เกิน 20,000 บาท ได้รับยกเว้นภาษี (หากเกินจะถูกหัก 15% ตั้งแต่บาทแรก)
+                {t('categoryModal.taxRuleDesc')}
               </CalmText>
 
               {/* Quota Progress Bar */}
               <View style={styles.quotaProgressContainer}>
                 <View style={styles.quotaProgressLabelRow}>
                   <CalmText variant="monoRegular" size={11} color={colors.muted}>
-                    ดอกเบี้ยออมทรัพย์คาดการณ์ทั้งพอร์ต:
+                    {t('categoryModal.quotaProjectedPortfolio')}
                   </CalmText>
                   <CalmText variant="mono" size={12} color={colors.ink}>
                     {isPrivateMode
@@ -403,7 +409,7 @@ export const CategoryBreakdownModal: React.FC<CategoryBreakdownModalProps> = ({
                 </View>
                 <View style={styles.quotaFooterRow}>
                   <CalmText variant="monoRegular" size={11} color={colors.muted}>
-                    ใช้โควตาไป {portfolioTaxSummary.quotaUsedPercent.toFixed(1)}%
+                    {t('categoryModal.quotaUsedPct', { pct: portfolioTaxSummary.quotaUsedPercent.toFixed(1) })}
                   </CalmText>
                   <CalmText
                     variant="monoRegular"
@@ -412,11 +418,16 @@ export const CategoryBreakdownModal: React.FC<CategoryBreakdownModalProps> = ({
                   >
                     {portfolioTaxSummary.isExceededLimit
                       ? (isPrivateMode
-                          ? 'เกินเพดาน ฿•••••• (ภาษี ฿••••••)'
-                          : `เกินเพดาน ฿${(portfolioTaxSummary.totalAnnualGrossInterest - 20000).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (ภาษี ฿${portfolioTaxSummary.totalTaxAmount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`)
+                          ? t('categoryModal.quotaExceededMasked')
+                          : t('categoryModal.quotaExceededDetail', {
+                              excess: (portfolioTaxSummary.totalAnnualGrossInterest - 20000).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+                              tax: portfolioTaxSummary.totalTaxAmount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+                            }))
                       : (isPrivateMode
-                          ? 'คงเหลือโควตาปลอดภาษีอีก ฿••••••'
-                          : `คงเหลือโควตาปลอดภาษีอีก ฿${portfolioTaxSummary.remainingQuota.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)}
+                          ? t('categoryModal.quotaRemainingMasked')
+                          : t('categoryModal.quotaRemainingDetail', {
+                              remaining: portfolioTaxSummary.remainingQuota.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+                            }))}
                   </CalmText>
                 </View>
               </View>
@@ -424,12 +435,12 @@ export const CategoryBreakdownModal: React.FC<CategoryBreakdownModalProps> = ({
               {/* Net Annual Highlight Row */}
               <View style={styles.quotaNetBox}>
                 <CalmText variant="bodyBold" size={12} color={colors.ink}>
-                  ดอกเบี้ยรับสุทธิหลังหักภาษีทั้งพอร์ต:
+                  {t('categoryModal.netAnnualCashLabel')}
                 </CalmText>
                 <CalmText variant="mono" size={13} color={colors.ink}>
                   {isPrivateMode
-                    ? '฿•••••• /ปี'
-                    : `฿${portfolioTaxSummary.totalAnnualNetInterest.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} /ปี`}
+                    ? `฿•••••• ${t('common.perYear')}`
+                    : `฿${portfolioTaxSummary.totalAnnualNetInterest.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${t('common.perYear')}`}
                 </CalmText>
               </View>
             </Card>
@@ -440,7 +451,7 @@ export const CategoryBreakdownModal: React.FC<CategoryBreakdownModalProps> = ({
             <View style={styles.chartHeader}>
               <Ionicons name="pie-chart-outline" size={16} color={colors.accent} />
               <CalmText variant="bodyBold" size={13} color={colors.surface}>
-                สัดส่วน Segment (Pie Chart)
+                {t('categoryModal.pieCardTitle')}
               </CalmText>
             </View>
 
@@ -448,7 +459,7 @@ export const CategoryBreakdownModal: React.FC<CategoryBreakdownModalProps> = ({
               <View style={styles.emptyChartBox}>
                 <Ionicons name="alert-circle-outline" size={32} color={colors.muted} />
                 <CalmText variant="monoRegular" size={12} color={colors.muted}>
-                  ยังไม่มีสินทรัพย์ในหมวดหมู่นี้
+                  {t('categoryModal.emptyCategory')}
                 </CalmText>
               </View>
             ) : (
@@ -476,7 +487,7 @@ export const CategoryBreakdownModal: React.FC<CategoryBreakdownModalProps> = ({
                     labelComponentMargin: 6,
                   }}
                   externalLabelComponent={(item?: any) => {
-                    const shortLabel = getShortSegmentLabel(item?.segmentLabel || '');
+                    const shortLabel = getShortSegmentLabel(item?.segmentLabel || '', language);
                     const percentText = item?.value !== undefined ? `${item.value}%` : '';
                     const strokeColor = item?.segmentColor || '#38BDF8';
                     return (
@@ -520,13 +531,13 @@ export const CategoryBreakdownModal: React.FC<CategoryBreakdownModalProps> = ({
                         {segmentGroups.length}
                       </CalmText>
                       <CalmText variant="monoRegular" size={10} color={colors.accent}>
-                        Segments
+                        {t('categoryModal.segmentsCenterLabel')}
                       </CalmText>
                     </View>
                   )}
                 />
                 <CalmText variant="monoRegular" size={11} color={colors.muted} style={{ marginTop: 12 }}>
-                  แตะที่ชิ้นพายหรือการ์ดด้านล่างเพื่อโฟกัส
+                  {t('categoryModal.pieHint')}
                 </CalmText>
               </View>
             )}
@@ -534,7 +545,7 @@ export const CategoryBreakdownModal: React.FC<CategoryBreakdownModalProps> = ({
 
           {/* Segment Breakdown & Asset Details */}
           <CalmText variant="bodyBold" size={14} color={colors.ink} style={{ marginBottom: 10 }}>
-            รายละเอียดแต่ละ Segment
+            {t('categoryModal.segmentDetailsTitle')}
           </CalmText>
 
           {segmentGroups.map((group) => {
@@ -565,15 +576,17 @@ export const CategoryBreakdownModal: React.FC<CategoryBreakdownModalProps> = ({
                     <View style={{ flex: 1 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                         <CalmText variant="bodyBold" size={13} color={colors.ink}>
-                          {group.definition.label}
+                          {language === 'en' ? group.definition.enLabel : group.definition.label}
                         </CalmText>
                         {isMinor && (
-                          <Pill kind="dashed" size="sm" label="อื่นๆ" />
+                          <Pill kind="dashed" size="sm" label={t('categoryModal.shortOther')} />
                         )}
                       </View>
-                      <CalmText variant="monoRegular" size={11} color={colors.muted} style={{ marginTop: 1 }}>
-                        {group.definition.enLabel}
-                      </CalmText>
+                      {language === 'th' && (
+                        <CalmText variant="monoRegular" size={11} color={colors.muted} style={{ marginTop: 1 }}>
+                          {group.definition.enLabel}
+                        </CalmText>
+                      )}
                     </View>
                   </View>
 
@@ -606,12 +619,12 @@ export const CategoryBreakdownModal: React.FC<CategoryBreakdownModalProps> = ({
                           </CalmText>
                           <CalmText variant="monoRegular" size={11} color={colors.muted}>
                             {categoryType === 'CASH'
-                              ? 'บัญชีเงินฝาก'
+                              ? t('portfolio.catCashShort')
                               : isPrivateMode
-                              ? (categoryType === 'FUNDS' ? '•••• หน่วย' : '•••• หุ้น')
+                              ? (categoryType === 'FUNDS' ? t('portfolio.maskedUnits') : t('portfolio.maskedShares'))
                               : (categoryType === 'FUNDS'
-                                ? `${Number(asset.net_shares).toLocaleString()} หน่วย`
-                                : `${Number(asset.net_shares).toLocaleString()} หุ้น`)}
+                                ? t('portfolio.unitsValue', { units: Number(asset.net_shares).toLocaleString() })
+                                : t('portfolio.sharesValue', { shares: Number(asset.net_shares).toLocaleString() }))}
                           </CalmText>
                         </View>
 
@@ -624,7 +637,7 @@ export const CategoryBreakdownModal: React.FC<CategoryBreakdownModalProps> = ({
                           <Pill
                             kind="outline"
                             size="sm"
-                            label="✎ แก้ไข"
+                            label={t('portfolio.editPill')}
                           />
                         </View>
                       </TouchableOpacity>

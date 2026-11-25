@@ -4,6 +4,7 @@
  */
 
 import { getLocalDateString } from '../utils/dateUtils';
+import { translate, getLocaleCode } from '../i18n/core';
 
 export const THAI_SAVINGS_TAX_FREE_LIMIT = 20000; // เกณฑ์ยกเว้นภาษีดอกเบี้ยเงินฝากออมทรัพย์ 20,000 บาทต่อปี
 export const THAI_WITHHOLDING_TAX_RATE = 0.15; // อัตราภาษีหัก ณ ที่จ่าย 15%
@@ -59,7 +60,7 @@ export const evaluateCashTax = (
       annualNetInterest: gross - taxAmount,
       remainingLimit: 0,
       isFixedDeposit: true,
-      explanation: 'เงินฝากประจำทั่วไปถูกหักภาษี 15% ตั้งแต่บาทแรก (เว้นแต่เป็นบัญชีเงินฝากประจำปลอดภาษี 24-36 เดือน)',
+      explanation: translate('services.taxFixedExp'),
     };
   }
 
@@ -69,9 +70,12 @@ export const evaluateCashTax = (
 
   if (isExceeded) {
     const taxAmount = gross * THAI_WITHHOLDING_TAX_RATE;
+    const locale = getLocaleCode();
+    const formattedGross = gross.toLocaleString(locale, { maximumFractionDigits: 2 });
+    const formattedTotal = totalCombinedInterest.toLocaleString(locale, { maximumFractionDigits: 2 });
     const explanation = existingPortfolioInterest > 0 && gross <= THAI_SAVINGS_TAX_FREE_LIMIT
-      ? `ดอกเบี้ยบัญชีนี้ ฿${gross.toLocaleString('th-TH', { maximumFractionDigits: 2 })} เมื่อรวมกับบัญชีอื่นในพอร์ต (รวม ฿${totalCombinedInterest.toLocaleString('th-TH', { maximumFractionDigits: 2 })}/ปี) เกินเพดาน 20,000 บาท จึงต้องเสียภาษี 15%`
-      : `ดอกเบี้ยรายปี ฿${gross.toLocaleString('th-TH', { maximumFractionDigits: 2 })} เกินเกณฑ์ยกเว้น 20,000 บาท/ปี กรมสรรพากรกำหนดให้หักภาษี 15% จากดอกเบี้ยทั้งหมด`;
+      ? translate('services.taxExceededPortfolioExp', { gross: formattedGross, total: formattedTotal })
+      : translate('services.taxExceededSingleExp', { gross: formattedGross });
 
     return {
       depositAmount,
@@ -89,6 +93,7 @@ export const evaluateCashTax = (
 
   // ไม่เกิน 20,000 บาท -> ได้รับยกเว้นภาษี (0%)
   const remaining = Math.max(0, THAI_SAVINGS_TAX_FREE_LIMIT - totalCombinedInterest);
+  const formattedGross = gross.toLocaleString(getLocaleCode(), { maximumFractionDigits: 2 });
   return {
     depositAmount,
     interestRate: interestRatePercent,
@@ -99,7 +104,7 @@ export const evaluateCashTax = (
     annualNetInterest: gross,
     remainingLimit: remaining,
     isFixedDeposit: false,
-    explanation: `ดอกเบี้ยรายปี ฿${gross.toLocaleString('th-TH', { maximumFractionDigits: 2 })} ไม่เกิน 20,000 บาท/ปี ได้รับการยกเว้นภาษีเงินได้บุคคลธรรมดา (ภาษี 0%)`,
+    explanation: translate('services.taxFreeExp', { gross: formattedGross }),
   };
 };
 
@@ -231,7 +236,7 @@ export const calculateCashCycleInfo = (
       daysInCycle: cycleDays,
       daysHeld,
       isPartialCycle: true,
-      daysLabel: `${daysHeld} วัน`,
+      daysLabel: translate('services.cashDaysHeld', { days: daysHeld }),
     };
   }
 
@@ -242,7 +247,7 @@ export const calculateCashCycleInfo = (
     daysInCycle: cycleDays,
     daysHeld: cycleDays,
     isPartialCycle: false,
-    daysLabel: 'เต็มงวด',
+    daysLabel: translate('services.cashFullCycle'),
   };
 };
 

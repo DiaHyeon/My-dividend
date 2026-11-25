@@ -21,6 +21,7 @@ import { Pill } from './ui/Pill';
 import { CalmText } from './ui/CalmText';
 import { CapsuleButton } from './ui/CapsuleButton';
 import { colors, fonts, inputStyle } from '../theme/tokens';
+import { useTranslation } from '../i18n';
 
 const SPECIAL_SCHEDULES_STORAGE_KEY = '@my_dividend_special_schedules';
 
@@ -77,6 +78,7 @@ export const AdjustDividendModal: React.FC<AdjustDividendModalProps> = ({
   onClose,
   onSuccess,
 }) => {
+  const { t } = useTranslation();
   const [dpuStr, setDpuStr] = useState<string>('');
   const [netAmountStr, setNetAmountStr] = useState<string>('');
   const [applyToFuture, setApplyToFuture] = useState<boolean>(false);
@@ -137,7 +139,7 @@ export const AdjustDividendModal: React.FC<AdjustDividendModalProps> = ({
   const handleSave = async () => {
     const finalDpu = parseFloat(dpuStr);
     if (isNaN(finalDpu) || finalDpu < 0) {
-      Alert.alert('ข้อมูลไม่ถูกต้อง', 'กรุณาระบุยอดปันผลต่อหุ้นให้ถูกต้อง');
+      Alert.alert(t('common.invalidData'), t('adjustDividend.errInvalidDpu'));
       return;
     }
 
@@ -171,7 +173,7 @@ export const AdjustDividendModal: React.FC<AdjustDividendModalProps> = ({
       }
 
       if (updateErr) {
-        throw new Error(updateErr.message || 'ไม่สามารถปรับปรุงยอดได้');
+        throw new Error(updateErr.message || t('adjustDividend.errUpdateFailed'));
       }
 
       // 2. Persist Special Dividend status in local storage
@@ -198,7 +200,7 @@ export const AdjustDividendModal: React.FC<AdjustDividendModalProps> = ({
       onSuccess();
       onClose();
     } catch (err: any) {
-      Alert.alert('เกิดข้อผิดพลาด', err.message || 'ไม่สามารถบันทึกข้อมูลได้');
+      Alert.alert(t('common.error'), err.message || t('adjustDividend.errSaveFailed'));
     } finally {
       setIsSubmitting(false);
     }
@@ -215,18 +217,18 @@ export const AdjustDividendModal: React.FC<AdjustDividendModalProps> = ({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{ flex: 1 }}
       >
-        <SheetFrame title={`ปรับยอด ${target.symbol}`} onClose={onClose}>
+        <SheetFrame title={t('adjustDividend.title', { symbol: target.symbol })} onClose={onClose}>
           {/* Reference Info & Asset Type */}
           <View style={styles.infoBanner}>
             <Pill
               kind={target.isInterest ? 'outline' : 'accent'}
               size="sm"
-              label={target.isInterest ? 'ดอกเบี้ย' : 'ปันผล'}
+              label={target.isInterest ? t('adjustDividend.pillInterest') : t('adjustDividend.pillDividend')}
             />
             <CalmText variant="monoRegular" size={11} color={colors.ink} style={{ flex: 1 }}>
               {target.isInterest
-                ? `เงินฝาก ฿${target.shares.toLocaleString()} • รอบวันที่ ${target.xdDate}`
-                : `${target.shares.toLocaleString()} หุ้น • วันที่ ${target.xdDate} (หักภาษี ${(target.taxRate * 100).toFixed(0)}%)`}
+                ? t('adjustDividend.depositRef', { amount: target.shares.toLocaleString(), date: target.xdDate })
+                : t('adjustDividend.shareRef', { shares: target.shares.toLocaleString(), date: target.xdDate, tax: (target.taxRate * 100).toFixed(0) })}
             </CalmText>
           </View>
 
@@ -234,7 +236,9 @@ export const AdjustDividendModal: React.FC<AdjustDividendModalProps> = ({
           <View style={styles.inputsRow}>
             <View style={styles.inputCol}>
               <CalmText variant="bodyBold" size={11} color={colors.muted} style={{ marginBottom: 6 }}>
-                {target.isInterest ? 'อัตราดอกเบี้ยต่อปี (%)' : `ปันผล/หุ้น (${target.currency === 'USD' ? '$' : '฿'})`}
+                {target.isInterest
+                  ? t('adjustDividend.interestRateLabel')
+                  : t('adjustDividend.dpuLabel', { currency: target.currency === 'USD' ? '$' : '฿' })}
               </CalmText>
               <TextInput
                 style={[inputStyle, { fontFamily: fonts.mono, fontSize: 15 }]}
@@ -248,7 +252,7 @@ export const AdjustDividendModal: React.FC<AdjustDividendModalProps> = ({
             </View>
             <View style={styles.inputCol}>
               <CalmText variant="bodyBold" size={11} color={colors.muted} style={{ marginBottom: 6 }}>
-                ยอดสุทธิเข้าบัญชี ({isUSD ? '$ USD' : '฿'})
+                {t('adjustDividend.netAmountLabel', { currency: isUSD ? '$ USD' : '฿' })}
               </CalmText>
               <TextInput
                 style={[inputStyle, { fontFamily: fonts.mono, fontSize: 15 }]}
@@ -267,7 +271,10 @@ export const AdjustDividendModal: React.FC<AdjustDividendModalProps> = ({
             <View style={styles.usdConversionNote}>
               <Ionicons name="swap-horizontal" size={13} color={colors.ink} />
               <CalmText variant="monoRegular" size={11} color={colors.ink}>
-                ≈ ฿{((parseFloat(netAmountStr) || 0) * effectiveRate).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (อัตราแลกเปลี่ยน ~฿{effectiveRate.toFixed(2)}/$)
+                {t('adjustDividend.fxNote', {
+                  thb: ((parseFloat(netAmountStr) || 0) * effectiveRate).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+                  rate: effectiveRate.toFixed(2),
+                })}
               </CalmText>
             </View>
           )}
@@ -283,12 +290,12 @@ export const AdjustDividendModal: React.FC<AdjustDividendModalProps> = ({
             </View>
             <View style={styles.statusTextContainer}>
               <CalmText variant="bodyBold" size={13} color={colors.ink}>
-                {isReceived ? 'ได้รับเงินเข้าบัญชีแล้ว (ยอดเงินจริง)' : 'ยังไม่ได้รับ (ยอดคาดการณ์)'}
+                {isReceived ? t('adjustDividend.receivedTitle') : t('adjustDividend.projectedTitle')}
               </CalmText>
               <CalmText variant="monoRegular" size={11} color={colors.muted}>
                 {isReceived
-                  ? 'ยืนยันว่าเงินโอนเข้าบัญชีธนาคารเรียบร้อยแล้ว'
-                  : 'ยังอยู่ในช่วงรอประกาศหรือรอยอดโอนเข้า'}
+                  ? t('adjustDividend.receivedSub')
+                  : t('adjustDividend.projectedSub')}
               </CalmText>
             </View>
           </TouchableOpacity>
@@ -311,14 +318,14 @@ export const AdjustDividendModal: React.FC<AdjustDividendModalProps> = ({
             <View style={styles.statusTextContainer}>
               <View style={styles.specialTitleRow}>
                 <CalmText variant="bodyBold" size={13} color={colors.ink}>
-                  เป็นเงินปันผลพิเศษ (Special Dividend)
+                  {t('adjustDividend.specialTitle')}
                 </CalmText>
-                <Pill kind="dashed" size="sm" label="One-off" />
+                <Pill kind="dashed" size="sm" label={t('adjustDividend.oneOffPill')} />
               </View>
               <CalmText variant="monoRegular" size={11} color={colors.muted}>
                 {isSpecialDividend
-                  ? 'จ่ายพิเศษเฉพาะงวดนี้ครั้งเดียว ระบบจะไม่นำยอดนี้ไปคูณซ้ำในรอบอนาคต'
-                  : 'แตะหากงวดนี้เป็นเงินปันผลพิเศษ (ไม่ใช่อัตราปกติ)'}
+                  ? t('adjustDividend.specialActiveSub')
+                  : t('adjustDividend.specialInactiveSub')}
               </CalmText>
             </View>
           </TouchableOpacity>
@@ -328,7 +335,7 @@ export const AdjustDividendModal: React.FC<AdjustDividendModalProps> = ({
             <View style={styles.specialNoticeBox}>
               <Ionicons name="information-circle" size={16} color={colors.ink} />
               <CalmText variant="monoRegular" size={11} color={colors.ink} style={{ flex: 1, lineHeight: 16 }}>
-                ปันผลพิเศษจะปรับเฉพาะงวดนี้ โดยไม่นำไปเขียนทับรอบอนาคต เพื่อความแม่นยำของกระแสเงินสด
+                {t('adjustDividend.specialNotice')}
               </CalmText>
             </View>
           ) : (
@@ -339,7 +346,7 @@ export const AdjustDividendModal: React.FC<AdjustDividendModalProps> = ({
                 activeOpacity={0.7}
               >
                 <CalmText variant="mono" size={12} color={!applyToFuture ? colors.accent : colors.ink}>
-                  ปรับเฉพาะงวดนี้
+                  {t('adjustDividend.scopeCurrentOnly')}
                 </CalmText>
               </TouchableOpacity>
               <TouchableOpacity
@@ -348,7 +355,7 @@ export const AdjustDividendModal: React.FC<AdjustDividendModalProps> = ({
                 activeOpacity={0.7}
               >
                 <CalmText variant="mono" size={12} color={applyToFuture ? colors.accent : colors.ink}>
-                  ปรับรอบอนาคตด้วย
+                  {t('adjustDividend.scopeIncludeFuture')}
                 </CalmText>
               </TouchableOpacity>
             </View>
@@ -359,7 +366,7 @@ export const AdjustDividendModal: React.FC<AdjustDividendModalProps> = ({
             <View style={{ flex: 1 }}>
               <CapsuleButton
                 variant="surface"
-                label="ยกเลิก"
+                label={t('common.cancel')}
                 onPress={onClose}
                 disabled={isSubmitting}
               />
@@ -367,7 +374,7 @@ export const AdjustDividendModal: React.FC<AdjustDividendModalProps> = ({
             <View style={{ flex: 2 }}>
               <CapsuleButton
                 variant="ink"
-                label={isSubmitting ? undefined : "บันทึกข้อมูล"}
+                label={isSubmitting ? undefined : t('common.save')}
                 icon={isSubmitting ? <ActivityIndicator size="small" color={colors.accent} /> : undefined}
                 onPress={handleSave}
                 disabled={isSubmitting}

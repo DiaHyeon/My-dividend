@@ -6,7 +6,9 @@ import { Pill } from '../components/ui/Pill';
 import { CalmText } from '../components/ui/CalmText';
 import { SheetFrame } from '../components/ui/SheetFrame';
 import { DashedDivider } from '../components/ui/DashedDivider';
+import { CapsuleButton } from '../components/ui/CapsuleButton';
 import { colors, fonts, chartColors, trend } from '../theme/tokens';
+import { useTranslation, getShortMonthNames, Language } from '../i18n';
 import {
   ScrollView,
   View,
@@ -46,11 +48,6 @@ import { getCachedPortfolio, savePortfolioCache, notifyOffline } from '../servic
 import { getLocalDateString, parseLocalDateParts, estimatePayoutDate, computeLearnedPayoutLag } from '../utils/dateUtils';
 import { portfolioEvents } from '../services/eventService';
 import { recordDailyPortfolioSnapshot } from '../services/benchmarkService';
-
-const MONTH_NAMES = [
-  'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.',
-  'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'
-];
 
 interface MonthlyPayoutItem {
   monthIndex: number;
@@ -124,30 +121,34 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [isAdjustModalVisible, setIsAdjustModalVisible] = useState<boolean>(false);
   const [specialScheduleIds, setSpecialScheduleIds] = useState<Set<string>>(new Set());
   const [isAnnualComparisonVisible, setIsAnnualComparisonVisible] = useState<boolean>(false);
+  const [isSettingsModalVisible, setIsSettingsModalVisible] = useState<boolean>(false);
   const [userDisplayName, setUserDisplayName] = useState<string>('Investor');
 
+  const { language, setLanguage, t } = useTranslation();
+  const MONTH_NAMES = useMemo(() => getShortMonthNames(language), [language]);
   const timeGreeting = getTimeGreeting();
 
   const handleSignOut = useCallback(() => {
     Alert.alert(
-      'ออกจากระบบ',
-      'คุณต้องการออกจากระบบและสลับบัญชีพอร์ตใช่หรือไม่?',
+      t('settings.signOutTitle'),
+      t('settings.signOutConfirm'),
       [
-        { text: 'ยกเลิก', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'ออกจากระบบ',
+          text: t('settings.signOutBtn'),
           style: 'destructive',
           onPress: async () => {
             try {
+              setIsSettingsModalVisible(false);
               await signOut();
             } catch (err: any) {
-              Alert.alert('เกิดข้อผิดพลาด', err.message || 'ไม่สามารถออกจากระบบได้');
+              Alert.alert(t('common.error'), err.message || t('settings.signOutError'));
             }
           },
         },
       ]
     );
-  }, []);
+  }, [t]);
 
   const isUSStock = useCallback((item: AssetSummary): boolean => {
     return resolveIsUSStock(item, currencyMap);
@@ -240,7 +241,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       // 1.1 Sync daily prices if new day or forced by pull-to-refresh
       if (loadedAssets.length > 0) {
         try {
-          const pricesUpdated = await syncDailyPricesIfNeeded(loadedAssets, forceSync);
+          const pricesUpdated = await syncDailyPricesIfNeeded(loadedAssets, forceSync, 'DASHBOARD');
           if (pricesUpdated) {
             const { data: refreshedSummary, error: refreshedErr } = await supabase
               .from('view_asset_summary')
@@ -368,7 +369,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     } catch (err: any) {
       console.warn('Dashboard loadData catch:', err?.message || err);
       // Notify user via offline toast if network request failed
-      notifyOffline('เชื่อมต่อไม่ได้ · แสดงข้อมูลล่าสุดในเครื่อง');
+      notifyOffline(t('offline.defaultNotice'));
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -394,7 +395,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
     };
     loadGoal();
 
-    const unsubscribe = portfolioEvents.subscribe(() => {
+    const unsubscribe = portfolioEvents.subscribe((meta) => {
+      if (meta?.source === 'DASHBOARD') return;
       loadData();
     });
     return () => {
@@ -442,7 +444,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const categories: CategoryStats[] = [
     {
       type: 'STOCKS',
-      label: 'หุ้น (Stocks)',
+      label: t('dashboard.catStocks'),
       icon: 'trending-up',
       color: '#2563EB',
       bgColor: '#EFF6FF',
@@ -455,7 +457,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     },
     {
       type: 'FUNDS',
-      label: 'กองทุน (Funds)',
+      label: t('dashboard.catFunds'),
       icon: 'pie-chart',
       color: '#7C3AED',
       bgColor: '#F5F3FF',
@@ -468,7 +470,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     },
     {
       type: 'CASH',
-      label: 'เงินฝาก (Cash & Savings)',
+      label: t('dashboard.catCash'),
       icon: 'wallet',
       color: '#059669',
       bgColor: '#ECFDF5',
@@ -687,7 +689,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       if (totalCashNet <= 0) return;
       netDividend = totalCashNet;
       isPartialCycle = hasPartial;
-      daysInfo = hasPartial ? partialLabel : 'เต็มงวด';
+      daysInfo = hasPartial ? partialLabel : t('dashboard.fullCycle');
     } else {
       // Live Floating FX for foreign assets: convert native DPU to current THB
       // If payment has already been confirmed and has a locked received_fx_rate, use it!
@@ -844,7 +846,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       minFutureDiffDays = diffPay;
       nextClosestSchedule = {
         symbol: parentAsset.symbol,
-        daysText: `อีก ${diffPay} วัน`,
+        daysText: t('dashboard.inDays', { days: diffPay }),
         amount: netDividend,
       };
     }
@@ -877,12 +879,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
         ? `$${(item.shares * item.dpu * (1 - (item.taxRate || 0))).toFixed(2)} (~${formatMoney(item.amount)})`
         : formatMoney(item.amount);
     Alert.alert(
-      'ยืนยันเงินปันผลเข้าบัญชี',
-      `ยืนยันว่าได้รับเงินปันผลสุทธิ ${amountStr} (${item.symbol}) เข้าบัญชีเรียบร้อยแล้วใช่หรือไม่?`,
+      t('dashboard.confirmPayTitle'),
+      t('dashboard.confirmPayMsg', { amount: amountStr, symbol: item.symbol }),
       [
-        { text: 'ยกเลิก', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'ยืนยันเงินเข้าแล้ว',
+          text: t('dashboard.confirmPayBtn'),
           onPress: async () => {
             try {
               const todayStr = getLocalDateString();
@@ -910,7 +912,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               if (error) throw error;
               loadData(true);
             } catch (err: any) {
-              Alert.alert('เกิดข้อผิดพลาด', err.message || 'ไม่สามารถยืนยันได้');
+              Alert.alert(t('common.error'), err.message || t('dashboard.confirmPayErr'));
             }
           },
         },
@@ -948,7 +950,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#059669" />
         }
       >
-        {/* Header Title & Sign Out Door Icon */}
+        {/* Header Title & Settings Button */}
         <View style={styles.topHeader}>
           <View style={styles.headerTitleCol}>
             <CalmText variant="display" size={36}>My Dividend</CalmText>
@@ -958,11 +960,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </View>
           <TouchableOpacity
             style={styles.headerExitBtn}
-            onPress={handleSignOut}
+            onPress={() => setIsSettingsModalVisible(true)}
             activeOpacity={0.7}
-            accessibilityLabel="ออกจากระบบ"
+            accessibilityLabel={t('settings.openSettingsAccessibility')}
           >
-            <Ionicons name="log-out-outline" size={22} color={colors.lossOnLight} />
+            <Ionicons name="settings-outline" size={22} color={colors.ink} />
           </TouchableOpacity>
         </View>
 
@@ -990,14 +992,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
         {/* 2. Category Cards: Stocks, Funds, Cash/Savings */}
         <View style={styles.sectionHeader}>
           <View>
-            <CalmText variant="bodyBold" size={17} color={colors.ink}>สัดส่วนสินทรัพย์ตามหมวดหมู่</CalmText>
-            <CalmText variant="monoRegular" size={12} color={colors.muted} style={{ marginTop: 2 }}>3 หมวดหมู่หลัก</CalmText>
+            <CalmText variant="bodyBold" size={17} color={colors.ink}>{t('dashboard.sectionAllocationTitle')}</CalmText>
+            <CalmText variant="monoRegular" size={12} color={colors.muted} style={{ marginTop: 2 }}>{t('dashboard.sectionAllocationSub')}</CalmText>
           </View>
           {onNavigateToPortfolio && (
             <Pill
               kind="ink"
               size="md"
-              label="ดูพอร์ตเต็ม →"
+              label={t('dashboard.viewFullPortfolio')}
               onPress={() => onNavigateToPortfolio('ALL')}
             />
           )}
@@ -1069,8 +1071,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       ellipsizeMode="tail"
                     >
                       {cat.type === 'CASH'
-                        ? `ดอกเบี้ย ${formatMoney(annualInflowByCategory.CASH, 0)}/ปี`
-                        : `ปันผล ${formatMoney(cat.type === 'STOCKS' ? annualInflowByCategory.STOCKS : annualInflowByCategory.FUNDS, 0)}/ปี`}
+                        ? t('dashboard.catInterestYear', { amount: formatMoney(annualInflowByCategory.CASH, 0) })
+                        : t('dashboard.catDividendYear', { amount: formatMoney(cat.type === 'STOCKS' ? annualInflowByCategory.STOCKS : annualInflowByCategory.FUNDS, 0) })}
                     </CalmText>
                   </View>
                 </View>
@@ -1097,16 +1099,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <View>
             <CalmText variant="bodyBold" size={17} color={colors.ink}>
               {inflowFilter === 'ALL'
-                ? 'กระแสเงินปันผลและดอกเบี้ย 12 เดือน'
+                ? t('dashboard.sectionForecastAll')
                 : inflowFilter === 'DIVIDENDS'
-                ? 'กระแสเงินปันผล 12 เดือน (หุ้น & กองทุน)'
-                : 'ดอกเบี้ยเงินฝากรับ 12 เดือน'}
+                ? t('dashboard.sectionForecastDividends')
+                : t('dashboard.sectionForecastInterest')}
             </CalmText>
             <CalmText variant="monoRegular" size={12} color={colors.muted} style={{ marginTop: 2 }}>
-              คำนวณสุทธิหลังหักภาษี (ตามรอบปันผล/ดอกเบี้ย)
+              {t('dashboard.sectionForecastSub')}
             </CalmText>
           </View>
-          <Pill kind="outline" size="sm" label="XD Cutoff" />
+          <Pill kind="outline" size="sm" label={t('dashboard.xdCutoffBadge')} />
         </View>
 
         {/* Mini Payday Radar (Events in next 30 days) */}
@@ -1142,7 +1144,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           color={colors.ink}
           style={{ marginBottom: 12 }}
         >
-          กระแสเงินปันผลและดอกเบี้ย 12 เดือน
+          {t('dashboard.chartSectionTitle')}
         </CalmText>
 
         {/* Unified Filter Bar: Left Inflow Dropdown + Right Year Selector */}
@@ -1153,10 +1155,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
             size="md"
             label={
               inflowFilter === 'ALL'
-                ? 'ทั้งหมด ▾'
+                ? t('dashboard.filterAllShort')
                 : inflowFilter === 'DIVIDENDS'
-                ? 'เฉพาะหุ้น/กองทุน ▾'
-                : 'เฉพาะดอกเบี้ย ▾'
+                ? t('dashboard.filterDivShort')
+                : t('dashboard.filterIntShort')
             }
             onPress={() => setIsInflowFilterModalVisible(true)}
           />
@@ -1177,10 +1179,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
               size="md"
               label={
                 selectedYear === 'ROLLING'
-                  ? 'Rolling 12M ▾'
+                  ? t('dashboard.rolling12mLabel')
                   : selectedYear === currentYear
-                  ? `ปี ${selectedYear} (ปีนี้) ▾`
-                  : `ปี ${selectedYear} ▾`
+                  ? t('dashboard.yearCurrentLabel', { year: selectedYear })
+                  : t('dashboard.yearLabel', { year: selectedYear })
               }
               onPress={() => setIsYearPickerModalVisible(true)}
             />
@@ -1203,13 +1205,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <Ionicons name="bar-chart-outline" size={40} color={colors.divider} />
                 <CalmText variant="bodyBold" size={15} color={colors.ink} style={{ marginTop: 8, textAlign: 'center' }}>
                   {selectedYear === 'ROLLING'
-                    ? 'ยังไม่มีข้อมูลปันผลคาดการณ์'
-                    : `ไม่มีข้อมูลกระแสเงินสดในปี ${selectedYear}`}
+                    ? t('dashboard.emptyChartRollingTitle')
+                    : t('dashboard.emptyChartYearTitle', { year: selectedYear })}
                 </CalmText>
                 <CalmText variant="monoRegular" size={11} color={colors.muted} style={{ marginTop: 4, textAlign: 'center' }}>
                   {selectedYear === 'ROLLING' || selectedYear === currentYear
-                    ? 'เพิ่มหุ้นหรือระบุ Expected DPU เพื่อดูแท่งกราฟกระแสเงินสดรายเดือน'
-                    : 'เลือกปีอื่น หรือบันทึกรายการธุรกรรมเพิ่มเติม'}
+                    ? t('dashboard.emptyChartAddSub')
+                    : t('dashboard.emptyChartYearSub')}
                 </CalmText>
               </View>
             ) : (
@@ -1224,8 +1226,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       style={{ letterSpacing: 0.5, marginBottom: 2 }}
                     >
                       {selectedYear === 'ROLLING'
-                        ? 'กระแสเงินสดคาดการณ์ 12 เดือนข้างหน้า'
-                        : `รวมทั้งปี ${selectedYear}`}
+                        ? t('dashboard.chartRollingSub')
+                        : t('dashboard.chartYearTotalSub', { year: selectedYear })}
                     </CalmText>
                     <CalmText
                       variant="display"
@@ -1239,7 +1241,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   <Pill
                     kind="ink"
                     size="md"
-                    label={`เฉลี่ย ${formatMoney(forecastMonthlyAvg)}/ด.`}
+                    label={t('dashboard.chartMonthlyAvg', { amount: formatMoney(forecastMonthlyAvg) })}
                   />
                 </View>
 
@@ -1248,13 +1250,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   <View style={styles.chartBreakdownItem}>
                     <View style={styles.squareReceived} />
                     <CalmText variant="mono" size={11} color={colors.ink}>
-                      รับแล้ว {formatMoney(forecastYearReceived)}
+                      {t('dashboard.chartReceived', { amount: formatMoney(forecastYearReceived) })}
                     </CalmText>
                   </View>
                   <View style={styles.chartBreakdownItem}>
                     <View style={styles.squareProjected} />
                     <CalmText variant="mono" size={11} color={colors.ink}>
-                      รอรับ {formatMoney(forecastYearPending)}
+                      {t('dashboard.chartPending', { amount: formatMoney(forecastYearPending) })}
                     </CalmText>
                   </View>
                 </View>
@@ -1462,7 +1464,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                             style={{ flex: 1, height: '100%' }}
                             activeOpacity={0.6}
                             onPress={() => setSelectedMonth(isSelected ? null : item.monthIndex)}
-                            accessibilityLabel={`เดือน ${item.monthName} ยอดเงิน ${formatMoney(item.amount)}`}
+                            accessibilityLabel={t('dashboard.chartBarAccessibility', { month: item.monthName, amount: formatMoney(item.amount) })}
                           />
                         );
                       })}
@@ -1477,7 +1479,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   color={colors.muted}
                   style={{ textAlign: 'center', marginTop: 8 }}
                 >
-                  แตะแท่งกราฟเพื่อดูรายการปันผลรายเดือน
+                  {t('dashboard.chartHintTap')}
                 </CalmText>
               </>
             )}
@@ -1493,10 +1495,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </View>
               <View style={{ flex: 1 }}>
                 <CalmText variant="bodyBold" size={14} color={colors.ink}>
-                  {currentGoalPreset ? currentGoalPreset.label : 'เป้าหมายกระแสเงินสด'}
+                  {currentGoalPreset ? t(currentGoalPreset.labelKey) : t('dashboard.goalCardFallbackTitle')}
                 </CalmText>
                 <CalmText variant="monoRegular" size={12} color={colors.muted} numberOfLines={1} ellipsizeMode="tail">
-                  ทำได้ {formatMoney(monthlyAvgInflow, 0)} จากเป้า {formatMoney(monthlyGoal, 0)} / เดือน
+                  {t('dashboard.goalProgressSummary', { achieved: formatMoney(monthlyAvgInflow, 0), goal: formatMoney(monthlyGoal, 0) })}
                 </CalmText>
               </View>
             </View>
@@ -1504,7 +1506,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               style={styles.goalSettingsBtn}
               onPress={() => setIsGoalModalVisible(true)}
               activeOpacity={0.7}
-              accessibilityLabel="ตั้งค่าเป้าหมาย"
+              accessibilityLabel={t('dashboard.goalSettingsAccessibility')}
             >
               <Ionicons name="settings-outline" size={18} color={colors.ink} />
             </TouchableOpacity>
@@ -1522,12 +1524,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
           <View style={styles.goalFooterRow}>
             <CalmText variant="mono" size={12} color={colors.ink}>
-              {goalProgressPercent.toFixed(1)}% สำเร็จ
+              {t('dashboard.goalPercentDone', { percent: goalProgressPercent.toFixed(1) })}
             </CalmText>
             <CalmText variant="monoRegular" size={12} color={colors.muted} numberOfLines={1} ellipsizeMode="tail">
               {goalProgressPercent >= 100
-                ? '🎉 พิชิตเป้าหมายแล้ว!'
-                : `ขาดอีก ${formatMoney(goalRemaining, 0)}/ด. จะถึงเป้าหมาย`}
+                ? t('dashboard.goalReached')
+                : t('dashboard.goalRemaining', { amount: formatMoney(goalRemaining, 0) })}
             </CalmText>
           </View>
         </Card>
@@ -1613,28 +1615,28 @@ export const Dashboard: React.FC<DashboardProps> = ({
         onRequestClose={() => setIsInflowFilterModalVisible(false)}
       >
         <SheetFrame
-          title="ประเภทกระแสเงินสด"
+          title={t('dashboard.inflowModalTitle')}
           onClose={() => setIsInflowFilterModalVisible(false)}
         >
           <View style={styles.pickerOptionsList}>
             {[
               {
-                label: 'ทั้งหมด (ปันผล + ดอกเบี้ย)',
-                sublabel: 'หุ้น, กองทุนรวม และเงินฝากธนาคาร',
+                label: t('dashboard.inflowAllTitle'),
+                sublabel: t('dashboard.inflowAllSub'),
                 value: 'ALL',
                 icon: 'wallet-outline',
                 color: chartColors.stocks,
               },
               {
-                label: 'เฉพาะหุ้นและกองทุน (เงินปันผล)',
-                sublabel: 'เงินปันผลจากหุ้นไทย, หุ้นนอก และกองทุน',
+                label: t('dashboard.inflowDivTitle'),
+                sublabel: t('dashboard.inflowDivSub'),
                 value: 'DIVIDENDS',
                 icon: 'trending-up-outline',
                 color: chartColors.stocks,
               },
               {
-                label: 'เฉพาะบัญชีเงินฝาก (ดอกเบี้ย)',
-                sublabel: 'ดอกเบี้ยเงินฝากออมทรัพย์และดิจิทัล',
+                label: t('dashboard.inflowIntTitle'),
+                sublabel: t('dashboard.inflowIntSub'),
                 value: 'INTEREST',
                 icon: 'cash-outline',
                 color: chartColors.cash,
@@ -1685,7 +1687,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         onRequestClose={() => setIsYearPickerModalVisible(false)}
       >
         <SheetFrame
-          title="เลือกปีแสดงกระแสเงินสด"
+          title={t('dashboard.yearModalTitle')}
           onClose={() => setIsYearPickerModalVisible(false)}
         >
           <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
@@ -1694,11 +1696,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 const isSelected = selectedYear === yr;
                 const isCurYear = yr === currentYear;
                 const badgeText = isCurYear
-                  ? 'ปีนี้'
+                  ? t('dashboard.yearThis')
                   : yr === currentYear - 1
-                  ? 'ปีที่แล้ว'
+                  ? t('dashboard.yearLast')
                   : yr === currentYear + 1
-                  ? 'ปีหน้า'
+                  ? t('dashboard.yearNext')
                   : null;
 
                 return (
@@ -1731,7 +1733,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           size={14}
                           color={colors.ink}
                         >
-                          ปี {yr}
+                          {t('dashboard.yearModalLabel', { year: yr })}
                         </CalmText>
                         {badgeText && (
                           <Pill
@@ -1774,10 +1776,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       size={13}
                       color={colors.ink}
                     >
-                      12 เดือนข้างหน้า (Rolling 12M)
+                      {t('dashboard.rolling12mOption')}
                     </CalmText>
                     <CalmText variant="monoRegular" size={11} color={colors.muted}>
-                      คำนวณ 12 เดือนข้างหน้าเริ่มต้นจากเดือนปัจจุบัน
+                      {t('dashboard.rolling12mSub')}
                     </CalmText>
                   </View>
                 </View>
@@ -1792,7 +1794,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </SheetFrame>
       </Modal>
 
-      {/* 13. Modal: รายละเอียดปันผลรายเดือน (ตามแบบ 04-chart-12m-modal.html) */}
+      {/* 13. Modal: รายละเอียดปันผลรายเดือน */}
       <Modal
         visible={selectedMonth !== null && !!activeMonthData && activeMonthData.amount > 0}
         transparent
@@ -1811,7 +1813,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <View>
               {activeMonthData.isCurrent && (
                 <View style={{ marginTop: 4, marginBottom: 2 }}>
-                  <Pill kind="accent" size="sm" label="เดือนปัจจุบัน" />
+                  <Pill kind="accent" size="sm" label={t('dashboard.monthSheetCurrentPill')} />
                 </View>
               )}
 
@@ -1829,11 +1831,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       .filter((d) => d.isProjected !== false)
                       .reduce((sum, d) => sum + d.netAmount, 0);
                     if (received > 0 && pending > 0) {
-                      return `รับแล้ว ${formatMoney(received)} · รอรับ ${formatMoney(pending)}`;
+                      return t('dashboard.monthSheetRecAndPend', { received: formatMoney(received), pending: formatMoney(pending) });
                     } else if (received > 0) {
-                      return `รับแล้วทั้งหมด ${formatMoney(received)}`;
+                      return t('dashboard.monthSheetAllRec', { received: formatMoney(received) });
                     } else {
-                      return `รอรับ ${formatMoney(pending)}`;
+                      return t('dashboard.monthSheetPending', { pending: formatMoney(pending) });
                     }
                   })()}
                 </CalmText>
@@ -1875,15 +1877,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           <Pill
                             kind={d.isInterest ? 'outline' : 'accent'}
                             size="sm"
-                            label={d.isInterest ? 'Interest' : 'Dividend'}
+                            label={d.isInterest ? t('dashboard.tagInterest') : t('dashboard.tagDividend')}
                           />
                           {d.isSpecial && (
-                            <Pill kind="dashed" size="sm" label="Special" />
+                            <Pill kind="dashed" size="sm" label={t('dashboard.tagSpecial')} />
                           )}
                           {d.isProjected === false ? (
-                            <Pill kind="ink" size="sm" label="Received" />
+                            <Pill kind="ink" size="sm" label={t('dashboard.tagReceived')} />
                           ) : (
-                            <Pill kind="outline" size="sm" label="รอรับ" />
+                            <Pill kind="outline" size="sm" label={t('dashboard.tagPending')} />
                           )}
                           {d.isInterest && d.daysInfo ? (
                             <Pill kind="outline" size="sm" label={d.isPartialCycle ? `🕒 ${d.daysInfo}` : d.daysInfo} />
@@ -1891,10 +1893,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         </View>
                         <CalmText variant="monoRegular" size={11} color={colors.muted} style={{ marginTop: 4 }}>
                           {d.isInterest
-                            ? `เงินฝาก ${formatMoney(d.shares, 0)} • จ่าย ${d.xdDate}`
-                            : d.currency === 'USD'
-                            ? `${isPrivateMode ? '••••' : d.shares.toLocaleString()} หุ้น × $${d.dpu.toFixed(4)} (XD: ${d.xdDate})`
-                            : `${isPrivateMode ? '••••' : d.shares.toLocaleString()} หุ้น × ฿${d.dpu.toFixed(4)} (XD: ${d.xdDate})`}
+                            ? t('dashboard.monthSheetDepositDetail', { amount: formatMoney(d.shares, 0), date: d.xdDate })
+                            : t('dashboard.monthSheetShareDetail', {
+                                shares: isPrivateMode ? '••••' : d.shares.toLocaleString(),
+                                dpu: `${d.currency === 'USD' ? '$' : '฿'}${d.dpu.toFixed(4)}`,
+                                date: d.xdDate,
+                              })}
                         </CalmText>
                       </View>
 
@@ -1923,10 +1927,102 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 color={colors.muted}
                 style={{ textAlign: 'center', marginTop: 12 }}
               >
-                แตะรายการเพื่อปรับยอดหรือทำเครื่องหมายพิเศษ
+                {t('dashboard.monthSheetHint')}
               </CalmText>
             </View>
           )}
+        </SheetFrame>
+      </Modal>
+
+      {/* 14. Modal: Settings (Language Switcher & Sign Out) */}
+      <Modal
+        visible={isSettingsModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setIsSettingsModalVisible(false)}
+      >
+        <SheetFrame
+          title={t('settings.title')}
+          onClose={() => setIsSettingsModalVisible(false)}
+        >
+          <CalmText variant="monoRegular" size={12} color={colors.muted} style={{ marginBottom: 14 }}>
+            {t('settings.subtitle')}
+          </CalmText>
+
+          <View style={styles.settingsSectionCard}>
+            <View style={{ marginBottom: 10 }}>
+              <CalmText variant="bodyBold" size={14} color={colors.ink}>
+                {t('settings.languageLabel')}
+              </CalmText>
+              <CalmText variant="monoRegular" size={11} color={colors.muted} style={{ marginTop: 2 }}>
+                {t('settings.languageSub')}
+              </CalmText>
+            </View>
+
+            <View style={styles.pickerOptionsList}>
+              {([
+                { code: 'th' as Language, label: t('settings.thaiOption'), flag: '🇹🇭' },
+                { code: 'en' as Language, label: t('settings.englishOption'), flag: '🇬🇧' },
+              ]).map((langOpt) => {
+                const isSelected = language === langOpt.code;
+                return (
+                  <TouchableOpacity
+                    key={langOpt.code}
+                    style={[styles.pickerOptionItem, isSelected && styles.pickerOptionItemSelected]}
+                    onPress={() => setLanguage(langOpt.code)}
+                    activeOpacity={0.7}
+                  >
+                    <View style={styles.pickerOptionLeft}>
+                      <View style={[styles.pickerIconCircle, { backgroundColor: isSelected ? colors.ink : colors.track }]}>
+                        <CalmText variant="mono" size={14} color={isSelected ? colors.accent : colors.ink}>
+                          {langOpt.flag}
+                        </CalmText>
+                      </View>
+                      <CalmText variant="bodyBold" size={14} color={colors.ink}>
+                        {langOpt.label}
+                      </CalmText>
+                    </View>
+                    {isSelected ? (
+                      <Ionicons name="checkmark-circle" size={20} color={colors.gainOnLight} />
+                    ) : (
+                      <View style={styles.pickerUncheckedCircle} />
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+
+          <DashedDivider color={colors.shadow} marginVertical={14} />
+
+          <View>
+            <CalmText variant="monoRegular" size={11} color={colors.muted} style={{ marginBottom: 8 }}>
+              {t('settings.accountSection')}
+            </CalmText>
+            <TouchableOpacity
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                minHeight: 46,
+                borderRadius: 999,
+                borderWidth: 2,
+                borderColor: colors.lossOnLight,
+                backgroundColor: colors.surface,
+                paddingHorizontal: 16,
+              }}
+              onPress={handleSignOut}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel={t('settings.signOutBtn')}
+            >
+              <Ionicons name="log-out-outline" size={18} color={colors.lossOnLight} />
+              <CalmText variant="mono" size={12} color={colors.lossOnLight}>
+                {t('settings.signOutBtn')}
+              </CalmText>
+            </TouchableOpacity>
+          </View>
         </SheetFrame>
       </Modal>
     </SafeAreaView>
@@ -2554,6 +2650,9 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     color: '#059669',
+  },
+  settingsSectionCard: {
+    marginTop: 4,
   },
 });
 

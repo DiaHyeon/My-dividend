@@ -15,6 +15,7 @@ import { Pill } from './ui/Pill';
 import { CalmText } from './ui/CalmText';
 import { DashedDivider } from './ui/DashedDivider';
 import { colors, fonts } from '../theme/tokens';
+import { useTranslation } from '../i18n';
 
 export interface PriorYearDividendItem {
   scheduleId: string;
@@ -50,6 +51,7 @@ export const AnnualComparisonSheet: React.FC<AnnualComparisonSheetProps> = ({
   priorYearItems,
   formatMoney,
 }) => {
+  const { t } = useTranslation();
   const priorYear = currentYear - 1;
   const diff = currentYearTotal - priorYearTotal;
   const hasPriorYearData = priorYearTotal > 0;
@@ -62,9 +64,9 @@ export const AnnualComparisonSheet: React.FC<AnnualComparisonSheetProps> = ({
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <SheetFrame title="เปรียบเทียบผลตอบแทน" onClose={onClose}>
+      <SheetFrame title={t('annualComparison.title')} onClose={onClose}>
         <CalmText variant="monoRegular" size={12} color={colors.muted} style={{ marginBottom: 14 }}>
-          ปี {priorYear} เทียบกับ ปี {currentYear}
+          {t('annualComparison.subtitle', { priorYear, currentYear })}
         </CalmText>
 
         <ScrollView style={styles.scrollArea} showsVerticalScrollIndicator={false}>
@@ -73,7 +75,7 @@ export const AnnualComparisonSheet: React.FC<AnnualComparisonSheetProps> = ({
             {/* Prior Year Card */}
             <Card shadow="md" padding={12} style={{ flex: 1 }}>
               <CalmText variant="monoRegular" size={11} color={colors.muted} style={{ marginBottom: 4 }}>
-                ยอดรับจริงปี {priorYear}
+                {t('annualComparison.priorYearCardTitle', { year: priorYear })}
               </CalmText>
               <CalmText variant="display" size={20} color={colors.ink}>
                 {formatMoney(priorYearTotal)}
@@ -82,7 +84,7 @@ export const AnnualComparisonSheet: React.FC<AnnualComparisonSheetProps> = ({
                 <Pill
                   kind="dashed"
                   size="sm"
-                  label={`ปันผลพิเศษ ${specialCount} รายการ`}
+                  label={t('annualComparison.specialCountPill', { count: specialCount })}
                   style={{ marginTop: 6, alignSelf: 'flex-start' }}
                 />
               )}
@@ -91,7 +93,7 @@ export const AnnualComparisonSheet: React.FC<AnnualComparisonSheetProps> = ({
             {/* Current Year Card */}
             <Card shadow="md" padding={12} style={{ flex: 1 }}>
               <CalmText variant="monoRegular" size={11} color={colors.muted} style={{ marginBottom: 4 }}>
-                คาดการณ์ปี {currentYear}
+                {t('annualComparison.currentYearCardTitle', { year: currentYear })}
               </CalmText>
               <CalmText variant="display" size={20} color={colors.ink}>
                 {formatMoney(currentYearTotal)}
@@ -104,7 +106,7 @@ export const AnnualComparisonSheet: React.FC<AnnualComparisonSheetProps> = ({
                     label={`${isPositiveGrowth ? '▲ +' : '▼ '}${Math.abs(yoyPercent).toFixed(1)}% YoY`}
                   />
                 ) : (
-                  <Pill kind="outline" size="sm" label="✦ ปีแรกที่มีข้อมูล" />
+                  <Pill kind="outline" size="sm" label={t('annualComparison.firstYearDataPill')} />
                 )}
               </View>
             </Card>
@@ -116,9 +118,9 @@ export const AnnualComparisonSheet: React.FC<AnnualComparisonSheetProps> = ({
             <CalmText variant="monoRegular" size={11} color={colors.ink} style={{ flex: 1, lineHeight: 16 }}>
               {hasPriorYearData
                 ? specialCount > 0
-                  ? `ปี ${priorYear} มีการจ่ายเงินปันผลพิเศษ ${specialCount} รายการ ซึ่งรอบพิเศษเหล่านี้จะไม่ถูกนำมาคูณซ้ำเพื่อคาดการณ์ในปี ${currentYear} เพื่อป้องกันตัวเลข Forecast บวมเกินจริง`
-                  : `ยอดเงินปันผลปี ${currentYear} เปลี่ยนแปลง ${diff >= 0 ? '+' : ''}${formatMoney(diff)} เมื่อเทียบกับยอดรับจริงของปี ${priorYear}`
-                : `กำลังเริ่มต้นบันทึกข้อมูลปันผลในปี ${currentYear} เมื่อผ่านรอบสิ้นปี ระบบจะนำยอดไปเปรียบเทียบอัตราการเติบโต (YoY) อัตโนมัติ`}
+                  ? t('annualComparison.noteWithSpecial', { priorYear, count: specialCount, currentYear })
+                  : t('annualComparison.noteDiff', { currentYear, diff: `${diff >= 0 ? '+' : ''}${formatMoney(diff)}`, priorYear })
+                : t('annualComparison.noteFirstYear', { currentYear })}
             </CalmText>
           </View>
 
@@ -126,16 +128,16 @@ export const AnnualComparisonSheet: React.FC<AnnualComparisonSheetProps> = ({
           <View style={styles.breakdownSection}>
             <View style={styles.breakdownHeaderRow}>
               <CalmText variant="bodyBold" size={14} color={colors.ink}>
-                รายการปันผลที่ได้รับในปี {priorYear}
+                {t('annualComparison.priorItemsTitle', { year: priorYear })}
               </CalmText>
-              <Pill kind="outline" size="sm" label={`${sortedItems.length} รายการ`} />
+              <Pill kind="outline" size="sm" label={t('common.itemsCount', { count: sortedItems.length })} />
             </View>
 
             {sortedItems.length === 0 ? (
               <View style={styles.emptyItemsBox}>
                 <Ionicons name="receipt-outline" size={28} color={colors.muted} />
                 <CalmText variant="monoRegular" size={12} color={colors.muted}>
-                  ไม่มีประวัติเงินปันผลหรือดอกเบี้ยของปี {priorYear}
+                  {t('annualComparison.emptyPriorItems', { year: priorYear })}
                 </CalmText>
               </View>
             ) : (
@@ -150,15 +152,15 @@ export const AnnualComparisonSheet: React.FC<AnnualComparisonSheetProps> = ({
                             {item.symbol}
                           </CalmText>
                           {item.isSpecial ? (
-                            <Pill kind="dashed" size="sm" label="ปันผลพิเศษ" />
+                            <Pill kind="dashed" size="sm" label={t('annualComparison.pillSpecial')} />
                           ) : item.isInterest ? (
-                            <Pill kind="outline" size="sm" label="ดอกเบี้ย" />
+                            <Pill kind="outline" size="sm" label={t('annualComparison.pillInterest')} />
                           ) : (
-                            <Pill kind="accent" size="sm" label="ปันผล" />
+                            <Pill kind="accent" size="sm" label={t('annualComparison.pillDividend')} />
                           )}
                         </View>
                         <CalmText variant="monoRegular" size={11} color={colors.muted} style={{ marginTop: 2 }}>
-                          {item.paymentDate ? `รับเงิน: ${item.paymentDate}` : `XD: ${item.xdDate}`} • {item.shares.toLocaleString()} {item.isInterest ? 'บาท' : 'หุ้น'}
+                          {item.paymentDate ? t('annualComparison.paidOn', { date: item.paymentDate }) : `XD: ${item.xdDate}`} • {item.shares.toLocaleString()} {item.isInterest ? t('common.baht') : t('common.shares')}
                         </CalmText>
                       </View>
                     </View>
@@ -168,7 +170,7 @@ export const AnnualComparisonSheet: React.FC<AnnualComparisonSheetProps> = ({
                       </CalmText>
                       <CalmText variant="monoRegular" size={10} color={colors.muted} style={{ marginTop: 1 }}>
                         {item.currency === 'USD' ? '$' : '฿'}
-                        {item.dpu.toFixed(4)}/หุ้น
+                        {item.dpu.toFixed(4)}{t('annualComparison.perShareUnit')}
                       </CalmText>
                     </View>
                   </View>
