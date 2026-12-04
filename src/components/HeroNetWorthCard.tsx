@@ -25,6 +25,7 @@ interface HeroNetWorthCardProps {
   isPrivateMode: boolean;
   onTogglePrivateMode: () => void;
   priorYearAnnualNetDividend?: number;
+  currentYearAnnualNetDividend?: number;
   onOpenAnnualComparison?: () => void;
   formatMoney: (amount: number, digits?: number) => string;
 }
@@ -45,6 +46,7 @@ export const HeroNetWorthCard: React.FC<HeroNetWorthCardProps> = React.memo(({
   isPrivateMode,
   onTogglePrivateMode,
   priorYearAnnualNetDividend,
+  currentYearAnnualNetDividend,
   onOpenAnnualComparison,
   formatMoney,
 }) => {
@@ -55,8 +57,12 @@ export const HeroNetWorthCard: React.FC<HeroNetWorthCardProps> = React.memo(({
     : (totalCost > 0 ? (effectiveTotalReturn / totalCost) * 100 : 0);
 
   const hasPriorYearData = priorYearAnnualNetDividend !== undefined && priorYearAnnualNetDividend > 0;
+  const yoyCurrentYearTotal =
+    currentYearAnnualNetDividend !== undefined
+      ? currentYearAnnualNetDividend
+      : projectedAnnualNetDividend;
   const yoyPercent = hasPriorYearData
-    ? ((projectedAnnualNetDividend - priorYearAnnualNetDividend) / priorYearAnnualNetDividend) * 100
+    ? ((yoyCurrentYearTotal - priorYearAnnualNetDividend) / priorYearAnnualNetDividend) * 100
     : 0;
   const isPositiveGrowth = yoyPercent >= 0;
 

@@ -29,6 +29,7 @@ interface AssetSparklineCardProps {
   cumulativeDividends?: number;
   totalReturn?: number;
   totalReturnPercent?: number;
+  cashInterestRatePercent?: number;
 }
 
 /**
@@ -120,6 +121,7 @@ export const AssetSparklineCard: React.FC<AssetSparklineCardProps> = memo(({
   cumulativeDividends,
   totalReturn,
   totalReturnPercent,
+  cashInterestRatePercent,
 }) => {
   const [cardWidth, setCardWidth] = useState<number>(SCREEN_WIDTH - 32);
   const { isPrivate: isPrivateMode } = usePrivacyMode();
@@ -171,7 +173,7 @@ export const AssetSparklineCard: React.FC<AssetSparklineCardProps> = memo(({
   useEffect(() => {
     let isMounted = true;
     const force = refreshTrigger > 0;
-    fetch7DayPriceHistory(item, force).then((res) => {
+    fetch7DayPriceHistory(item, force, cashInterestRatePercent).then((res) => {
       if (isMounted) {
         setHistory(res);
       }
@@ -179,7 +181,7 @@ export const AssetSparklineCard: React.FC<AssetSparklineCardProps> = memo(({
     return () => {
       isMounted = false;
     };
-  }, [item.id, item.symbol, item.current_price, item.asset_type, refreshTrigger]);
+  }, [item.id, item.symbol, item.current_price, item.asset_type, refreshTrigger, cashInterestRatePercent]);
 
   // ใช้ข้อมูลราคาจริง 7 วัน ถ้าโหลดเสร็จ หรือ fallback จากตัวเลขพอร์ต
   const sparklineData = useMemo(() => {
@@ -276,7 +278,7 @@ export const AssetSparklineCard: React.FC<AssetSparklineCardProps> = memo(({
             ) : (
               <View style={styles.cashInflowRow}>
                 <CalmText variant="mono" size={12} color={colors.gainOnLight}>
-                  {(Number(item.current_price) * 100).toFixed(2)}% p.a.
+                  {cashInterestRatePercent !== undefined ? `${cashInterestRatePercent.toFixed(2)}% p.a.` : t('portfolio.catCashShort')}
                 </CalmText>
                 <CalmText variant="mono" size={10} color={colors.muted}>
                   {' '}({t('sparkline.taxLabel', { rate: Number(item.tax_rate) > 0 ? `${(Number(item.tax_rate) * 100).toFixed(0)}%` : '0%' })})

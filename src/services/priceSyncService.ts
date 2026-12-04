@@ -106,34 +106,35 @@ export async function rollExpiredDividendSchedulesIfNeeded(assets: AssetSummary[
       const existingDates = new Set(existingList.map((s) => s.xd_date));
 
       if (asset.asset_type === 'CASH') {
-        // สำหรับ CASH: ตรวจสอบว่าเป็นรอบรายเดือนหรือกึ่งปีโดยใช้ detectCashFrequency
-        const isMonthlyCash = detectCashFrequency(existingList.map((s) => s.xd_date)) === 'MONTHLY';
+        // สำหรับ CASH: ตรวจสอบความถี่จริง (MONTHLY / SEMI_ANNUAL / ANNUAL) ด้วย detectCashFrequency
+        const cashFreq = detectCashFrequency(existingList.map((s) => s.xd_date));
+        const divisor = cashFreq === 'MONTHLY' ? 12 : cashFreq === 'SEMI_ANNUAL' ? 2 : 1;
         const currentYear = today.getFullYear();
         const candidateDates: string[] = [];
 
-        if (isMonthlyCash) {
+        if (cashFreq === 'MONTHLY') {
           for (const yr of [currentYear, currentYear + 1]) {
             for (let m = 0; m < 12; m++) {
               candidateDates.push(`${yr}-${String(m + 1).padStart(2, '0')}-28`);
             }
           }
+        } else if (cashFreq === 'SEMI_ANNUAL') {
+          for (const yr of [currentYear, currentYear + 1]) {
+            candidateDates.push(`${yr}-06-30`, `${yr}-12-31`);
+          }
         } else {
-          candidateDates.push(
-            `${currentYear}-06-30`,
-            `${currentYear}-12-31`,
-            `${currentYear + 1}-06-30`,
-            `${currentYear + 1}-12-31`
-          );
+          for (const yr of [currentYear, currentYear + 1]) {
+            candidateDates.push(`${yr}-12-31`);
+          }
         }
 
-        // หา DPU จากงวดเดิมหรือจากอัตราดอกเบี้ยปัจจุบัน
-        const prevSched = existingList[existingList.length - 1];
-        const annualRate = Number(asset.current_price) || 0.015;
-        const dpuToUse = prevSched && Number(prevSched.dpu) > 0
+        // ใช้ DPU จากงวดเดิมที่มีค่า > 0 เท่านั้น (ห้ามใช้ asset.current_price เพราะ CASH เก็บเป็น 1.0000 บาท/หน่วย)
+        const validCashScheds = existingList.filter((s) => Number(s.dpu) > 0);
+        const prevSched = validCashScheds[validCashScheds.length - 1];
+        const defaultAnnualRate = 0.015;
+        const dpuToUse = prevSched
           ? Number(prevSched.dpu)
-          : isMonthlyCash
-          ? Number((annualRate / 12).toFixed(6))
-          : Number((annualRate / 2).toFixed(6));
+          : Number((defaultAnnualRate / divisor).toFixed(6));
 
         for (const cDate of candidateDates) {
           if (cDate >= todayKey && cDate <= oneYearAheadKey && !existingDates.has(cDate)) {

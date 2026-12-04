@@ -217,6 +217,15 @@ export async function detectPendingSplits(
 }
 
 /**
+ * คำนวณ DPU หลังปรับแตกพาร์ (Split-Adjusted Basis) ด้วยความแม่นยำ 6 ตำแหน่งสำหรับ NUMERIC(15, 6)
+ */
+export function calculateSplitAdjustedScheduleDpu(dpu: number, splitRatio: number): number {
+  if (!dpu || dpu <= 0) return 0;
+  if (!splitRatio || splitRatio <= 0 || splitRatio === 1) return dpu;
+  return Number((dpu / splitRatio).toFixed(6));
+}
+
+/**
  * ทำการปรับสัดส่วนการแตกพาร์ลงฐานข้อมูล Supabase ด้วยความแม่นยำ NUMERIC(15, 4)
  */
 export async function applySplitAdjustment(
@@ -247,23 +256,19 @@ export async function applySplitAdjustment(
     }
   }
 
-  // ปรับค่าเงินปันผลต่อหุ้น (DPU) เฉพาะรอบปัจจุบันและอนาคตที่ยังไม่ได้จ่าย
-  // ป้องกันการคำนวณเงินปันผลคาดการณ์เฟ้อตามจำนวนหุ้นที่เพิ่มขึ้น และไม่แตะต้องรอบในอดีตที่รับเงินจริงไปแล้ว
+  // ปรับค่าเงินปันผลต่อหุ้น (DPU) ทั้งงวดในอดีตและอนาคตให้อยู่บนฐาน Post-Split (Split-Adjusted Basis)
+  // เพื่อให้สอดคล้องกับจำนวนหุ้นใน transactions ที่ถูกคูณ split.ratio แล้ว ป้องกันปันผลรับสะสมในอดีตเฟ้อ
   try {
     const { data: schedules } = await supabase
       .from('dividend_schedules')
-      .select('id, dpu, xd_date, payment_date, is_projected')
+      .select('id, dpu, xd_date, is_projected')
       .eq('asset_id', asset.id);
 
-    if (schedules && schedules.length > 0) {
+    if (schedules && schedules.length > 0 && split.ratio > 0 && split.ratio !== 1) {
       for (const sch of schedules) {
-        const isUnpaidOrFuture =
-          sch.is_projected ||
-          (sch.payment_date && sch.payment_date >= split.date) ||
-          sch.xd_date >= split.date;
-
-        if (isUnpaidOrFuture && sch.dpu) {
-          const newDpu = Number((Number(sch.dpu) / split.ratio).toFixed(4));
+        const shouldAdjust = sch.xd_date < split.date || Boolean(sch.is_projected);
+        if (shouldAdjust && Number(sch.dpu) > 0) {
+          const newDpu = calculateSplitAdjustedScheduleDpu(Number(sch.dpu), split.ratio);
           const { error: schErr } = await supabase
             .from('dividend_schedules')
             .update({ dpu: newDpu })

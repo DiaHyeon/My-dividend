@@ -35,7 +35,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 
 ## 3. Database Architecture (Supabase PostgreSQL)
 ### Data Types & Constraints
-- Financial figures, share quantities, and unit prices must strictly use `NUMERIC(15, 4)`. Never use `FLOAT` or `REAL` to prevent floating-point precision inaccuracies.
+- Financial figures, share quantities, and unit prices must strictly use `NUMERIC(15, 4)` (`dividend_schedules.dpu` uses `NUMERIC(15, 6)` per migration `012`). Never use `FLOAT` or `REAL` to prevent floating-point precision inaccuracies.
 - The `transactions` table must include a `CHECK (shares >= 0)` constraint to prevent negative share balances.
 - Soft Delete (`is_archived boolean default false`) is used instead of hard deletes to preserve historical dividend payment records.
 - Every table has Row Level Security (RLS) enabled with policies strictly enforcing user data isolation (`auth.uid() = user_id`).
@@ -47,7 +47,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
   - Fields: `id` (uuid, PK), `asset_id` (uuid, FK), `type` (BUY | SELL), `shares` (numeric(15,4)), `price_per_share` (numeric(15,4)), `transaction_date` (date), `exchange_rate` (numeric(15,4), default 1.0000)
   - Anti-Spam Velocity Guard: Trigger `trg_check_transaction_rate_limit` (`011_anti_spam_velocity_guard.sql`) limits transactions to 500 inserts per 24 hours per user without lifetime caps, protecting Supabase storage from automated spam while preserving unlimited multi-decade Buy & Hold DCA growth. Bulk CSV imports are similarly guarded by `MAX_CSV_IMPORT_ROWS = 500`.
 - `dividend_schedules`: Dividend payment and projection schedules
-  - Fields: `id` (uuid, PK), `asset_id` (uuid, FK), `dpu` (numeric(15,4)), `xd_date` (date), `payment_date` (date, nullable), `is_projected` (boolean), `is_special` (boolean, default false), `received_fx_rate` (numeric(15,4), nullable)
+  - Fields: `id` (uuid, PK), `asset_id` (uuid, FK), `dpu` (numeric(15,6)), `xd_date` (date), `payment_date` (date, nullable), `is_projected` (boolean), `is_special` (boolean, default false), `received_fx_rate` (numeric(15,4), nullable)
 - `thai_funds_catalog`: Master catalog of all registered Thai mutual funds and share classes (5,790+ records from SEC Open API)
   - Fields: `id` (uuid, PK), `symbol` (text, unique), `name_th` (text), `name_en` (text), `amc_name` (text), `exchange` (text), `proj_id` (text), `category` (text), `created_at` (timestamptz), `updated_at` (timestamptz)
   - Indexes: B-Tree indexes on `symbol`, `name_th`, `amc_name`, `exchange`, and `proj_id` for instant sub-20ms multi-field search.
@@ -107,8 +107,8 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 - **Automated Historical Analysis**: When selecting a stock in the Add Asset modal, `stockService.ts` queries historical dividend distributions via the Supabase Edge Function to determine:
   - **Latest DPU**: Automatically pre-fills as the default dividend per unit.
   - **Payment Frequency**: Analyzes whether the distribution is Quarterly (4x), Semi-annual (2x), or Monthly (12x).
-  - **Annual Projected DPU**: Calculated as $\text{Latest DPU} \times \text{Frequency}$ and displayed in an analytical highlight badge.
-  - **Multi-Cycle Schedule Creation**: Automatically projects ex-dividend dates over the next 12 months and inserts them into `dividend_schedules`.
+  - **Annual Projected DPU**: Calculated by summing the full trailing 12-month cycle of regular payouts (`buildCycleMatchedDividendProjection`) to reflect uneven interim/final distributions accurately (falling back to $\text{Latest DPU} \times \text{Frequency}$ only when fewer than a full cycle of distributions exists).
+  - **Multi-Cycle Schedule Creation**: Projects ex-dividend dates over the next 12 months using Same-Month +12M cycle-matched rolling (preserving seasonal calendar months and cycle-specific `projectedPayouts` DPU values when user keeps the auto-filled rate) and inserts them into `dividend_schedules`.
 - **Purchase Date Input & Live Dividend Estimation Preview (`AddAssetModal.tsx`)**:
   - **Custom Purchase Date**: Explicit purchase date input (defaults to current date `YYYY-MM-DD`, freely editable) stored directly into `transactions.transaction_date`.
   - **Compact Minimal Form Layout (~25% Height Reduction)**:
@@ -119,7 +119,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
     - **Unified Smart Dividend Card**: Merges historical analysis and forward-looking calculation into a single compact card with frequency badge, remaining payouts this year (strict XD cutoff), and full annual run-rate.
     - **Compact Withholding Tax Selector**: Inline percentage input (`[ 10 ] %`) paired with quick preset pills (`[ 10% หุ้นไทย ]  [ 15% US ]  [ 0% กองทุน/ยกเว้น ]`).
   - **Live Multiplier & Tax Deduction**: Multiplying total shares by DPU in real time, calculating gross and net payouts after withholding tax (10% Thai, 15% US, or custom).
-  - **Remaining Payouts This Year (Strict XD Cutoff)**: Dynamically checks remaining projected XD dates in the purchase year that occur on or after the purchase date. Payouts whose XD occurred prior to purchase are automatically excluded from the current year's expected total.
+  - **Remaining Payouts This Year (Strict XD Cutoff)**: Dynamically checks remaining projected XD dates in the purchase year that occur strictly after the purchase date (`transaction_date < xd_date`), matching `Dashboard.tsx` and `returnService.ts`. Payouts whose XD occurs on or prior to purchase are automatically excluded from the current year's expected total.
   - **Dual Perspective**: Highlights both "Remaining Payouts This Year" (actual cashflow expected for the rest of the year) and "Full Annual Run-Rate" (for complete subsequent cycles).
   - **Minimal Review & Confirmation Step before Saving**: Prior to executing the database write, a clean 2-second confirmation overlay displays the total investment volume (highlighted boldly), asset symbol, shares/deposit amount, price, transaction date, and projected dividend, with `[กลับไปแก้ไข]` and `[ยืนยันบันทึก]` buttons to prevent careless entry errors while maintaining a fast, frictionless flow.
 - **Non-Dividend Paying Stocks (Growth Stocks)**:
@@ -144,7 +144,8 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
   - Separates regular sustainable dividends (`projectedAnnualRegularNetDividend`) from one-off special dividends in `Dashboard.tsx` to maintain authentic forward Current Yield and Yield on Cost (YoC), while preserving total cashflow in annual forecasts.
   - Excludes `is_special: true` and AsyncStorage special IDs from rolling schedule generation (`rollExpiredDividendSchedulesIfNeeded`) and CSV representative DPU export.
 - **Confirmed Dividend Fallback**:
-  - Defensive fallback in `returnService.ts` and `Dashboard.tsx` when `schedule.is_projected === false` and `eligibleShares <= 0`: falls back to shares held as of `payment_date` (or `net_shares`) to prevent dropping verified lifetime payouts due to transaction date edge cases.
+  - Defensive fallback in `resolveScheduleEligiblePosition` (`returnService.ts`, shared with `Dashboard.tsx`) when `schedule.is_projected === false` and `eligibleShares <= 0`: falls back to shares held as of `payment_date` (or `net_shares` only when the asset has no transaction records) to prevent dropping verified edge-case payouts while never leaking current holdings into pre-ownership historical schedules.
+  - For archived/fully-sold assets (`is_archived: true`), `Dashboard.tsx` loads all historical schedules (`xd_date <= today`) so past Thai stock and mutual fund payouts remain preserved in `returnService.ts` lifetime received dividends even if not manually confirmed prior to exit.
 - **Live Market-Driven Currency Resolution & Foreign Dividend Integrity (`currencyService.ts`, `stockService.ts`)**:
   - Dynamically registers live market currency (`meta.currency === 'USD'`) directly from upstream Yahoo Finance API responses during quotes, dividend inquiries, and stock searches into a runtime symbol registry (`registerSymbolCurrency`).
   - Guarantees explicit `currency` persistence in `assets` table insert/update operations across `AddAssetModal.tsx`, `EditAssetModal.tsx`, and `csvService.ts`, preventing foreign assets from accidentally acquiring database default `'THB'`.
@@ -153,7 +154,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
   - Upcoming Payday Radar displays foreign dividend amounts in native USD alongside estimated converted THB: `$USD (~฿THB)` (e.g. `$0.46 (~฿15.66)`), completely eliminating denomination ambiguity for global dividend investors.
   - One-click payday confirmation alerts (`handleConfirmPayment`) similarly display both native USD and estimated THB amounts.
 - **Automated Regression & Security Test Suite**:
-  - Automated unit, integration, and penetration test suite maintained in `scripts/test_dividend_logic.js` and `scripts/test_security_hardening.js` runnable via `npm test`, covering 48 test cases across date math, learned lag, cash accrual, cutoff fallbacks, CSV formula sanitization roundtrips, forged JWT signature detection, and master fund catalog RLS tampering protection.
+  - Automated unit, integration, and penetration test suite maintained in `scripts/test_dividend_logic.js` and `scripts/test_security_hardening.js` runnable via `npm test`, covering 58 test cases across date math, learned lag, fund cadence, uneven payout cycles, YoY comparison, stock splits, cash accrual, cutoff fallbacks, CSV formula sanitization roundtrips, forged JWT signature detection, and master fund catalog RLS tampering protection.
 
 ---
 
@@ -186,7 +187,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
   - Dynamically updates form labels to mutual fund terminology: *"Units"*, *"Cost NAV"*, and *"Latest NAV"*.
   - Calculates market value and unrealized profit/loss via SQL View `view_asset_summary`.
 - **Fund Dividend History**:
-  - Fetches historical DPU and book-closing dates from the SEC API with exact symbol matching to avoid incorrect share classes.
+  - Fetches historical DPU and book-closing dates from the SEC API with exact symbol matching to avoid incorrect share classes, analyzing payout cadence via median month-gap intervals (`analyzeFundDividendItems`, excluding <25-day off-cycle outliers) instead of naive row counts.
 - **Auto Sector Detection**:
   - Evaluates the fund investment policy description (`policy_desc`) to assign standard sector tags (Equity, Fixed Income, Foreign/FIF, Mixed, Property, Commodity, Money Market).
 - **Share Class Disambiguation UI & Gold Token 'D'**:
@@ -245,7 +246,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
   - Current Price with one-tap market refresh.
   - Shares held and average cost basis (adjusts transaction logs to refresh `view_asset_summary`).
   - Withholding tax rate override.
-  - Projected DPU and upcoming ex-dividend date.
+  - Projected DPU and upcoming ex-dividend date (selecting the nearest upcoming `is_projected` regular schedule and syncing explicit DPU overrides across all regular projected cycles at `NUMERIC(15, 6)` precision without overwriting historical paid dividends).
 - **Soft Deletion**:
   - Distinct red trash icon and "Delete Asset from Portfolio" button.
   - Confirmation alert dialog to avoid accidental removals.
@@ -271,7 +272,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 ---
 
 ### 4.9 Cash & Interest Engine (Bank Deposits & Daily Accrual)
-- Handled by: `src/components/CashAssetForm.tsx`, `src/components/AddAssetModal.tsx`, `src/components/EditAssetModal.tsx`
+- Handled by: `src/services/taxService.ts`, `src/components/CashAssetForm.tsx`, `src/components/AddAssetModal.tsx`, `src/components/EditAssetModal.tsx`, `src/services/priceSyncService.ts`
 - **Modular Sub-component**: Extracted into `CashAssetForm.tsx` to maintain clean separation from stock forms and enable instant reuse across Add and Edit modals.
 - **Cash-Specific Fields**:
   - Renames ticker input to **"Account Name / Financial Institution"**.
@@ -280,11 +281,17 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
     1. Monthly (e.g., Dime!, Kept digital accounts)
     2. Semi-Annual (June and December - standard Thai bank cycle)
     3. Annual (December year-end)
-  - **Deposit Date**: Records start date for accurate accrual calculations.
-  - **Daily Accrual / Pro-Rata Calculation**:
-    - First deposit period: Accrues daily interest according to standard banking formulas:
-      $$\text{First Period Interest} = \frac{\text{Principal} \times \text{Rate} \times \text{Actual Days}}{365}$$
-    - Subsequent periods: Seamlessly transitions to full-period cycles.
+  - **Deposit Date**: Records start date for accurate accrual calculations (`parseLocalDateParts` avoids UTC timezone shifts and respects same-day payout boundaries).
+  - **Piecewise Daily Accrual & Pro-Rata Calculation**:
+    - Accrues daily interest across every deposit (`BUY`) and withdrawal (`SELL`) balance segment using `calculateCashScheduleInterest`:
+      $$\text{Segment Interest} = \frac{\text{Segment Principal} \times \text{Annual Rate} \times \text{Actual Days}}{365}$$
+    - Used consistently across `Dashboard.tsx` (projected income) and `returnService.ts` (realized interest).
+  - **Schedule Generation, Precision & Auto-Roll**:
+    - `dividend_schedules.dpu` uses `NUMERIC(15, 6)` (`012_dividend_schedules_dpu_precision.sql`) to preserve 6-decimal monthly cash payout rates without truncation.
+    - `buildCashScheduleRows` generates 12+ months of forward payout cycles from `deposit_date` (shared by `AddAssetModal.tsx`, `EditAssetModal.tsx`, and `csvService.ts` CSV import).
+    - `EditAssetModal.tsx` detects true payout frequency (`detectCashFrequency`) and annual rate (`getCashAnnualRatePercent`) from `dividend_schedules` instead of assuming fixed `SEMI_ANNUAL` or falling back to `current_price`.
+    - `priceSyncService.ts` (`rollExpiredDividendSchedulesIfNeeded`) renews expired cash schedules for all frequencies (`MONTHLY`, `SEMI_ANNUAL`, `ANNUAL`) without doubling `ANNUAL` payouts.
+    - `AssetsScreen.tsx`, `AssetSparklineCard.tsx`, and `historyService.ts` render deposit rates (`cashInterestRatePercent`) from `getCashAnnualRatePercent`; `Dashboard.tsx` excludes `CASH` from duplicate `[ XD ]` badges on Upcoming Payday Radar.
   - **Database Persistence**:
     - Principal: Recorded as `current_price = 1.0000`, `shares = principal`, `price_per_share = 1.0000`, and `transaction_date = deposit_date` in `transactions` (Unrealized P/L = 0.00%).
     - Interest: Auto-generates `dividend_schedules` records to power the 12-month projection chart.
@@ -301,21 +308,19 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 ---
 
 ### 4.11 Thai Bank Interest Tax Engine (20,000 THB / Year Threshold)
-- Handled by: `src/services/taxService.ts`, `src/components/CashAssetForm.tsx`, `src/components/CategoryBreakdownModal.tsx`
+- Handled by: `src/services/taxService.ts`, `src/components/CashAssetForm.tsx`, `src/components/AddAssetModal.tsx`, `src/components/EditAssetModal.tsx`, `src/components/CategoryBreakdownModal.tsx`
 - **Thai Revenue Department Regulations**:
   - **Savings & Digital Savings Accounts**:
     - Cumulative annual interest across all banks $\le 20,000$ THB $\rightarrow$ **0% Tax Exempt**.
     - Cumulative annual interest $> 20,000$ THB $\rightarrow$ **15% Withholding Tax applied from the first Baht**.
-  - **Fixed Deposit Accounts**: Subject to 15% withholding tax immediately (unless tax-free 24-36 month accounts).
+  - **Fixed Deposit Accounts**: Subject to 15% withholding tax immediately (unless tax-free 24-36 month accounts) and excluded from the 20,000 THB cumulative savings limit.
 - **Key Capabilities**:
-  1. **Smart Auto-Tax Calculation**:
-     - Real-time annual interest projection when typing principal and rate.
-     - Auto-selects 0% if total interest $\le 20,000$ THB, displaying remaining tax-free quota.
-     - Automatically switches to 15% with a warning badge if projected interest exceeds 20,000 THB.
-     - Supports manual tax rate overrides.
-     - Live preview displays Gross Interest, 15% Tax, and Net Inflow per payout cycle.
+  1. **Portfolio-Aware Auto-Tax Calculation**:
+     - `fetchExistingPortfolioSavingsInterest` aggregates existing portfolio-wide savings interest and feeds it into `evaluateCashTax` across `AddAssetModal.tsx`, `EditAssetModal.tsx`, and `CashAssetForm.tsx` so multi-account deposits detect the cumulative 20,000 THB threshold accurately.
+     - Auto-selects 0% if cumulative savings interest $\le 20,000$ THB (displaying remaining tax-free quota) and automatically switches to 15% with a warning badge once exceeded.
+     - Supports manual tax rate overrides and previews Gross Interest, 15% Tax, and Net Inflow per payout cycle.
   2. **Tax-Free Interest Quota Meter**:
-     - Visual meter inside the CASH Category Breakdown Modal tracking portfolio-wide cumulative interest against the 20,000 THB threshold.
+     - Visual meter inside `CategoryBreakdownModal.tsx` using `calculatePortfolioCashTaxSummary` (`getAssetSector` + `getCashAnnualRatePercent`) to track savings-only cumulative interest (`savingsGrossInterest`) against the 20,000 THB threshold while isolating `FixedDeposit` accounts.
 
 ---
 
@@ -368,7 +373,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
   - Automatically queries `/v2/fund/general-info/profiles` (200ms) to resolve the SEC project identifier (`proj_id`) before querying `/v2/fund/daily-info/nav`, preventing slow 15–20 second full-table scans when querying by ticker alone.
 - **Instant NAV & Dividend Auto-Population**:
   - In `AddAssetModal.tsx`, selecting or typing a mutual fund automatically fetches the latest NAV (`last_val`) and update date (`nav_date`) from ก.ล.ต., pre-populating both `currentPrice` and default `costPrice`.
-  - Automatically retrieves distribution events from `/v2/fund/daily-info/dividend-history`, analyzes payout frequency (Annual, Semi-Annual, Quarterly), and projects 12-month forward schedules with ex-dividend (XD) dates in `dividend_schedules`.
+  - Automatically retrieves distribution events from `/v2/fund/daily-info/dividend-history`, analyzes payout frequency (Monthly, Quarterly, Semi-Annual, Annual) via trailing 3-year median month-gap intervals (`analyzeFundDividendItems`), and projects 12-month forward schedules anchored to the fund's latest historical XD date (`lastXdDate`) with overflow-safe local date arithmetic.
 - **Share Class & Policy Auto-Detection**:
   - Disambiguates share classes with visual badges: Dividend (`🟡 D`), Accumulation (`⚪ A`), and Tax-Saving (`🟣 SSF/RMF/TESG`).
   - Automatically classifies investment segments (Equity, Fixed Income, Foreign, Property, Mixed) from fund policy and naming heuristics.
@@ -520,13 +525,12 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 
 ---
 
-### 4.19 Stock Split Adjustment Engine & Historical DPU Protection
+### 4.19 Stock Split Adjustment Engine & Split-Adjusted DPU Parity
 - Handled by: `src/services/splitService.ts`, `src/components/EditAssetModal.tsx`
-- **Strict Rule for Historical Dividends**:
-  - Historical paid dividends must **NEVER** have their DPU divided retroactively by stock split ratios!
-  - When applying a split adjustment (e.g., 1:10), the split ratio only divides future or projected payout cycles (`is_projected === true || payment_date >= split.date || xd_date >= split.date`).
-  - Past completed dividend distributions maintain their authentic, un-diluted historical DPU, guaranteeing that cumulative received dividend records (`returnService.ts`) remain 100% accurate and mathematically sound.
-  - All share calculations and cost adjustments maintain strict `NUMERIC(15, 4)` precision.
+- **Split-Adjusted Portfolio Parity (Post-Split Basis)**:
+  - When applying a stock split adjustment (e.g., 1:10), `applySplitAdjustment` converts pre-split `transactions` (`transaction_date < split.date`) to post-split shares (`shares * split.ratio`) and cost (`price_per_share / split.ratio`) at `NUMERIC(15, 4)` precision.
+  - To prevent historical received dividends in `returnService.ts` and `Dashboard.tsx` from inflating by `split.ratio` when post-split shares are multiplied by pre-split DPU, `calculateSplitAdjustedScheduleDpu` simultaneously divides `dividend_schedules.dpu` by `split.ratio` at `NUMERIC(15, 6)` precision for all pre-split (`xd_date < split.date`) and projected (`is_projected === true`) schedules, while preserving already post-split confirmed payouts (`xd_date >= split.date && !is_projected`).
+  - Both historical realized payouts (`returnService.ts`) and forward forecasts (`Dashboard.tsx`) remain 100% mathematically consistent on a unified post-split basis.
 - **Cloud Persistence & Multi-Device Split Synchronization (`assets.last_split_date`)**:
   - Applied stock split dates are persisted directly to Supabase Cloud via `assets.last_split_date` alongside local `AsyncStorage` caching.
   - Queries `last_split_date` from Cloud before prompting user, completely preventing re-prompting or duplicate split execution across multiple devices, Expo Go, or Web preview sessions.
@@ -547,8 +551,8 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 ### 4.21 Annual YoY Dividend Comparison & Special Dividend Engine
 - Handled by: `src/components/AnnualComparisonSheet.tsx`, `src/components/HeroNetWorthCard.tsx`, `src/components/AdjustDividendModal.tsx`, `src/screens/Dashboard.tsx`
 - **Year-over-Year (YoY) Growth Highlight**:
-  - Hero card displays a tappable pill badge (`+X.X% YoY` or `[ ✦ ปีแรก ]` if no prior history).
-  - Tapping opens the `AnnualComparisonSheet` comparing projected annual income against the prior calendar year.
+  - Hero card displays a tappable pill badge (`+X.X% YoY` or `[ ✦ ปีแรก ]` if no prior history), computed via `calculateAnnualYoYMetrics` (`returnService.ts`).
+  - Compares the active calendar year's dividends (`currentYear`, Jan–Dec) strictly against the immediately preceding calendar year (`currentYear - 1`), isolating older historical years (`currentYear - 2` and earlier) so multi-year holdings never inflate the prior-year baseline. Tapping opens `AnnualComparisonSheet` with full itemization.
 - **Special Dividend Disambiguation**:
   - Payouts can be marked as "Special Dividend" (`is_special: true`) in `AdjustDividendModal`.
   - The Annual Comparison Sheet cleanly separates Regular Dividends from Special Dividends, explaining natural annual income fluctuations and preventing misleading yield distortions.
@@ -674,7 +678,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
   - `components/HeroNetWorthCard.tsx`: Zero-jitter hero card in Calm Mint theme displaying total portfolio net worth, unrealized P/L, dual dividend yields (Current & YoC), YoY comparison pill, and privacy masking
   - `components/UpcomingPaydayRadar.tsx`: Compact radar ticker in Calm Mint theme displaying upcoming ex-dividend dates and bank interest payout events within 30 days with 1-click payday confirmation
   - `components/AdjustDividendModal.tsx`: Bottom sheet modal in Calm Mint theme for manual dividend payout adjustments, actual received verification, special dividend tagging, and DPU overrides
-  - `components/AnnualComparisonSheet.tsx`: Bottom sheet modal in Calm Mint theme comparing current projected annual dividend against prior year with special dividend disambiguation
+  - `components/AnnualComparisonSheet.tsx`: Bottom sheet modal in Calm Mint theme comparing current calendar-year dividend income against prior calendar year with special dividend disambiguation
   - `components/OfflineNoticeToast.tsx`: Floating toast capsule in Calm Mint theme (`#123D2A`, border `#1F7A52`) notifying users when offline cached data is being displayed
   - `services/authService.ts`: Authentication service handling Supabase sessions, password resets, and clean cache invalidation on sign-out
   - `services/userService.ts`: User profile service managing custom display names and dynamic English time-of-day greetings
@@ -698,9 +702,9 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
   - `utils/dateUtils.ts`: Timezone-safe local date formatting and manipulation utilities preventing 1-day drift
 - `scripts/`
   - `patch-expo-notifications.js`: Patch script resolving Expo Go Android notification crashes
-  - `test_dividend_logic.js`: Comprehensive automated unit & integration test suite (39 test cases) runnable via `npm test`
+  - `test_dividend_logic.js`: Comprehensive automated unit & integration test suite (58 test cases) runnable via `npm test`
   - `test_security_hardening.js`: Automated security hardening and penetration test suite (27 test cases) verifying auth guards, catalog write revocation, sliding window rate limits, cooldowns, and velocity guards
-  - `test_performance_scenarios.js`: Scenario-based portfolio simulation runner (17 test cases across 8 scenarios) validating inception scaling, timeline axis generation, timeframe Baht/percentage harmony, alpha formatting, cash exclusion, drawing from zero for 3M/6M/1Y, and negative territory/bear market scale dynamics (total 83 automated tests across suites)
+  - `test_performance_scenarios.js`: Scenario-based portfolio simulation runner (17 test cases across 8 scenarios) validating inception scaling, timeline axis generation, timeframe Baht/percentage harmony, alpha formatting, cash exclusion, drawing from zero for 3M/6M/1Y, and negative territory/bear market scale dynamics (total 102 automated tests across suites)
 - `supabase/migrations/`
   - `005_unified_schema_update.sql`: Idempotent migration script adding sector, currency, exchange_rate, and is_special columns
   - `006_thai_funds_catalog.sql`: Master catalog table for 5,790+ registered Thai mutual funds with multi-column B-Tree indexes and public read access
@@ -709,4 +713,5 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
   - `009_harden_rls_policies.sql`: Migration script hardening RLS policies on thai_funds_catalog (no DELETE for authenticated) and portfolio_snapshots (revoking anon, enforcing auth.uid() = user_id)
   - `010_secure_thai_funds_catalog.sql`: Migration script permanently revoking INSERT, UPDATE, DELETE permissions from public and authenticated on thai_funds_catalog, enforcing strict SELECT read-only access with server-side service role sync
   - `011_anti_spam_velocity_guard.sql`: Migration script creating PostgreSQL trigger `trg_check_transaction_rate_limit` on `transactions` table enforcing rolling velocity limit of 500 inserts per 24 hours per user without lifetime caps
+  - `012_dividend_schedules_dpu_precision.sql`: Migration script widening `dividend_schedules.dpu` from `NUMERIC(15, 4)` to `NUMERIC(15, 6)` to preserve 6-decimal precision for monthly cash deposit interest rates
 - `supabase/functions/stock-proxy/`: Supabase Edge Function proxying Yahoo Finance and SEC Open API requests with cryptographic JWT verification, sliding window rate limiter (100 req/min), and 5-minute cooldown on sync-funds

@@ -9,7 +9,7 @@ import { consolidateDuplicateAssets } from './assetConsolidationService';
 import { ensureAuthenticated } from './authService';
 import { syncAllUpcomingXdReminders } from './notificationService';
 import { getLocalDateString } from '../utils/dateUtils';
-import { detectCashFrequency } from './taxService';
+import { detectCashFrequency, buildCashScheduleRows } from './taxService';
 import { getSpecialScheduleIds } from '../components/AdjustDividendModal';
 import { translate } from '../i18n/core';
 
@@ -461,10 +461,9 @@ export async function importAssetRows(
       // 4. บันทึกตารางปันผล (dividend_schedules) ในอนาคต 12 เดือนข้างหน้า
       if (item.expected_dpu && item.expected_dpu > 0) {
         if (item.asset_type === 'CASH') {
-          // ดอกเบี้ยเงินฝากธนาคารไทยมาตรฐาน จ่ายปีละ 2 ครั้ง (มิ.ย. / ธ.ค.)
-          const currentYear = new Date().getFullYear();
-          const annualDpu = Number(item.expected_dpu.toFixed(4));
-          const semiDpu = Number((annualDpu / 2).toFixed(6));
+          // ดอกเบี้ยเงินฝากธนาคารไทยมาตรฐาน จ่ายปีละ 2 ครั้ง (มิ.ย. / ธ.ค.) ครอบคลุม 12+ เดือนข้างหน้า
+          const annualRatePct = Number((item.expected_dpu * 100).toFixed(4));
+          const semiDpu = Number(((annualRatePct / 100) / 2).toFixed(6));
 
           const { data: existingScheds } = await supabase
             .from('dividend_schedules')
@@ -479,21 +478,15 @@ export async function importAssetRows(
               .eq('asset_id', assetId)
               .eq('is_projected', true);
           } else {
-            const schedulesToInsert = [
-              {
-                asset_id: assetId,
-                dpu: semiDpu,
-                xd_date: `${currentYear}-06-30`,
-                is_projected: true,
-              },
-              {
-                asset_id: assetId,
-                dpu: semiDpu,
-                xd_date: `${currentYear}-12-31`,
-                is_projected: true,
-              },
-            ];
-            await supabase.from('dividend_schedules').insert(schedulesToInsert);
+            const schedulesToInsert = buildCashScheduleRows(
+              assetId,
+              annualRatePct,
+              'SEMI_ANNUAL',
+              item.transaction_date
+            );
+            if (schedulesToInsert.length > 0) {
+              await supabase.from('dividend_schedules').insert(schedulesToInsert);
+            }
           }
         } else {
           // ตรวจสอบก่อนว่าสินทรัพย์นี้มีตารางปันผลในอนาคตอยู่แล้วหรือไม่

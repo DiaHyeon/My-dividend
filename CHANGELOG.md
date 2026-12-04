@@ -8,9 +8,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Database Migration (`012_dividend_schedules_dpu_precision.sql`)**: Widened `dividend_schedules.dpu` from `NUMERIC(15, 4)` to `NUMERIC(15, 6)` so 6-decimal monthly deposit interest rates (e.g., `1.5% / 12 = 0.001250`) persist without rounding truncation.
+- **Cash Interest & Tax Helpers (`src/services/taxService.ts`)**: Added `getCashAnnualRatePercent`, `buildCashScheduleRows`, `calculateCashScheduleInterest` (piecewise daily-balance accrual across deposits and `SELL` withdrawals), `fetchExistingPortfolioSavingsInterest`, and `savingsGrossInterest` in `PortfolioCashTaxSummary`.
+- **Dividend Calculation & Forecasting Helpers**: Added `calculateSplitAdjustedScheduleDpu` (`splitService.ts`), `analyzeFundDividendItems` (`fundService.ts`), `buildCycleMatchedDividendProjection` / `resolveCadenceFromGaps` / `analyzeStockDividendHistory` (`stockService.ts`), and `resolveScheduleEligiblePosition` / `calculateAnnualYoYMetrics` (`returnService.ts`).
+- **Automated Test Coverage (`scripts/test_dividend_logic.js`)**: Added test cases `2.7`–`2.15` (cash daily accrual, 6-decimal rates, December rolling, 20,000 THB quota isolation), `3.6`–`3.7` (pre-ownership fallback guard, archived Thai payout preservation), `5.6`–`5.12` (multi-year annual funds, split-adjusted DPU parity, uneven interim/final stock cycles, monthly ETFs, strict XD cutoff & multi-schedule `EditAssetModal` sync), and `6.2` (calendar-year YoY metrics), achieving `58/58` in the dividend logic suite and `102/102` total across all suites.
+
+### Fixed
+- **Stock Split Historical DPU Parity (`src/services/splitService.ts`)**: Updated `applySplitAdjustment` to divide `dividend_schedules.dpu` via `calculateSplitAdjustedScheduleDpu` (`NUMERIC(15, 6)`) for pre-split (`xd_date < split.date`) and projected (`is_projected === true`) schedules while protecting already post-split confirmed payouts (`xd_date >= split.date && !is_projected`), preventing post-split share multiplication from inflating historical dividends in `returnService.ts` and `Dashboard.tsx`.
+- **Mutual Fund & Uneven Stock Dividend Forecasting (`fundService.ts`, `stockService.ts`, `AddAssetModal.tsx`)**:
+  - Replaced row-count-based frequency guessing (`items.length >= 4`) in `fetchFundDividendAnalysis` with trailing 3-year median/average month-gap analysis (`analyzeFundDividendItems` / `resolveCadenceFromGaps`), preventing annual funds from being misclassified as quarterly (4x inflation).
+  - Distinguished uneven Thai semi-annual payouts (e.g., Apr/Aug 4+8 month gaps) from quarterly cycles, relaxed burst filtering (`< 20` days) so monthly ETFs are preserved, and summed full trailing 12-month regular cycles with Same-Month +12M `projectedPayouts` rolling (`buildCycleMatchedDividendProjection`) instead of multiplying `latestDpu * frequency`.
+  - Updated `AddAssetModal.tsx` preview and schedule creation to preserve seasonal uneven `projectedPayouts` DPUs and apply strict `xdDate > effectiveDate` XD cutoff parity (`transaction_date < xd_date`).
+- **YoY Comparison, Schedule Editing, Cutoff Guard & Archived Payout Preservation**:
+  - Updated `Dashboard.tsx` and `HeroNetWorthCard.tsx` (`calculateAnnualYoYMetrics`) to compare `currentYear` strictly against `currentYear - 1` (removing `|| diffPay < -365` multi-year accumulation into prior-year totals).
+  - Updated `EditAssetModal.tsx` to select the nearest upcoming regular `is_projected` schedule instead of `divData[0]`, protect historical confirmed payouts from overwrites, and propagate explicit `expectedDpu` overrides across all regular `is_projected` cycles at 6-decimal precision.
+  - Guarded `resolveScheduleEligiblePosition` (`returnService.ts` / `Dashboard.tsx`) so confirmed payout fallback never falls back to current `net_shares` when transaction history exists and shows 0 shares at payout cutoff, and updated `Dashboard.tsx` archived schedule loading to `.lte('xd_date', todayKey)` so unconfirmed past Thai stock/fund payouts remain preserved after 100% exit.
+- **Bank Deposit Interest & Payout Schedule Engine**:
+  - Updated `Dashboard.tsx` and `returnService.ts` to compute `CASH` projected and realized interest with `calculateCashScheduleInterest`, and excluded `CASH` assets from duplicate `[ XD ]` badges on Upcoming Payday Radar.
+  - Updated `AddAssetModal.tsx`, `EditAssetModal.tsx`, and `csvService.ts` to generate 12+ months of forward schedules via `buildCashScheduleRows`, detect frequency via `detectCashFrequency` in `EditAssetModal.tsx`, and fix `parseLocalDateParts` + same-day payout boundaries in `CashAssetForm.tsx`.
+  - Updated `priceSyncService.ts` (`rollExpiredDividendSchedulesIfNeeded`) to auto-renew `CASH` schedules across `MONTHLY`, `SEMI_ANNUAL`, and `ANNUAL` cycles without doubling `ANNUAL` payouts or falling back to `asset.current_price`.
+- **Portfolio-Wide 20,000 THB Tax Quota & Rate Display**:
+  - Passed existing savings interest via `fetchExistingPortfolioSavingsInterest` in `AddAssetModal.tsx` / `EditAssetModal.tsx` / `CashAssetForm.tsx` (`evaluateCashTax`), and fixed empty `CASH` tax fallback to `0` in `EditAssetModal.tsx`.
+  - Updated `CategoryBreakdownModal.tsx` (`calculatePortfolioCashTaxSummary` + `getAssetSector` + `getCashAnnualRatePercent`) to exclude `FixedDeposit` from the 20,000 THB savings threshold.
+  - Updated `AssetsScreen.tsx`, `AssetSparklineCard.tsx`, and `historyService.ts` to compute and render `cashInterestRatePercent` from `dividend_schedules` instead of `asset.current_price` (`100.00% p.a.` bug).
+
 ### Changed
 - **Calm Mint Brand Icon & Splash Refresh (2026-12-04)**: Replaced app icons (`icon.png`, `android-icon-foreground.png`, `splash-icon.png`, `play-store-icon-512.png`, `favicon.png`) with the Calm Mint sprout-on-coin design and aligned `adaptiveIcon` and `expo-splash-screen` backgrounds to `#EAF3EE` in `app.json`.
-- **AI Documentation Standards**: Streamlined `AGENTS.md` into a concise rulebook with explicit evidence-based / no-guessing rules and separated historical release logs into `CHANGELOG.md`.
+- **Architecture Specs & Rulebook Sync**: Updated `BRIEF.md` (`§4.2.1`, `§4.2.2`, `§4.3.1`, `§4.7`, `§4.12.2`, `§4.19`, `§4.21`, `§6`) and `AGENTS.md` (`§3`, `§5`) to reflect split-adjusted DPU parity (`NUMERIC(15, 6)`), month-gap mutual fund cadence, uneven payout cycles, calendar-year YoY comparison, strict XD cutoffs, and `102` total automated tests; streamlined historical release logs into `CHANGELOG.md`.
 
 ---
 

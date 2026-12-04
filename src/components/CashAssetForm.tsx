@@ -13,7 +13,7 @@ import {
   calculateAnnualGrossInterest,
   calculateScheduleCashPayout,
 } from '../services/taxService';
-import { getLocalDateString } from '../utils/dateUtils';
+import { getLocalDateString, parseLocalDateParts } from '../utils/dateUtils';
 import { colors, borderWidth, radii, fonts } from '../theme/tokens';
 import { useTranslation } from '../i18n';
 
@@ -34,6 +34,7 @@ export interface CashAssetFormProps {
   onToggleAutoTax: () => void;
   depositDate?: string;
   onChangeDepositDate?: (date: string) => void;
+  existingPortfolioInterest?: number;
 }
 
 export const CashAssetForm: React.FC<CashAssetFormProps> = ({
@@ -53,51 +54,50 @@ export const CashAssetForm: React.FC<CashAssetFormProps> = ({
   onToggleAutoTax,
   depositDate,
   onChangeDepositDate,
+  existingPortfolioInterest = 0,
 }) => {
   const { language, t } = useTranslation();
   const parsedDeposit = parseFloat(depositAmount) || 0;
   const parsedInterestRate = parseFloat(interestRate) || 0;
   const currentTaxPct = parseFloat(taxRatePercent) || 0;
 
-  // Evaluate tax rule and calculations
-  const cashTaxEval = evaluateCashTax(parsedDeposit, parsedInterestRate, selectedSector);
+  // Evaluate tax rule and calculations (including existing savings interest in portfolio)
+  const cashTaxEval = evaluateCashTax(parsedDeposit, parsedInterestRate, selectedSector, existingPortfolioInterest);
   const grossAnnual = calculateAnnualGrossInterest(parsedDeposit, parsedInterestRate);
   const annualTax = grossAnnual * (currentTaxPct / 100);
   const netAnnual = grossAnnual - annualTax;
   const divisor = interestFrequency === 'MONTHLY' ? 12 : interestFrequency === 'SEMI_ANNUAL' ? 2 : 1;
   const netPerPeriod = netAnnual / divisor;
 
-  // Calculate upcoming first payout pro-rata based on deposit date
+  // Calculate upcoming first payout pro-rata based on deposit date (timezone-safe local parsing)
   const effectiveDepositDate = (depositDate && depositDate.trim()) || getLocalDateString();
   let nextScheduleDate = `${new Date().getFullYear()}-12-31`;
 
-  try {
-    const dDate = new Date(effectiveDepositDate);
-    const dYear = isNaN(dDate.getFullYear()) ? new Date().getFullYear() : dDate.getFullYear();
-    const dMonth = isNaN(dDate.getMonth()) ? new Date().getMonth() : dDate.getMonth();
-    const dDay = isNaN(dDate.getDate()) ? new Date().getDate() : dDate.getDate();
+  const dDate = parseLocalDateParts(effectiveDepositDate) || new Date();
+  const dYear = dDate.getFullYear();
+  const dMonth = dDate.getMonth();
+  const dDay = dDate.getDate();
 
-    if (interestFrequency === 'SEMI_ANNUAL') {
-      if (dMonth < 5 || (dMonth === 5 && dDay <= 30)) {
-        nextScheduleDate = `${dYear}-06-30`;
-      } else {
-        nextScheduleDate = `${dYear}-12-31`;
-      }
-    } else if (interestFrequency === 'MONTHLY') {
-      if (dDay <= 28) {
-        const mStr = String(dMonth + 1).padStart(2, '0');
-        nextScheduleDate = `${dYear}-${mStr}-28`;
-      } else {
-        const nextM = (dMonth + 1) % 12;
-        const nextY = dMonth === 11 ? dYear + 1 : dYear;
-        const mStr = String(nextM + 1).padStart(2, '0');
-        nextScheduleDate = `${nextY}-${mStr}-28`;
-      }
-    } else {
+  if (interestFrequency === 'SEMI_ANNUAL') {
+    if (dMonth < 5 || (dMonth === 5 && dDay < 30)) {
+      nextScheduleDate = `${dYear}-06-30`;
+    } else if (dMonth < 11 || (dMonth === 11 && dDay < 31)) {
       nextScheduleDate = `${dYear}-12-31`;
+    } else {
+      nextScheduleDate = `${dYear + 1}-06-30`;
     }
-  } catch {
-    nextScheduleDate = `${new Date().getFullYear()}-12-31`;
+  } else if (interestFrequency === 'MONTHLY') {
+    if (dDay < 28) {
+      const mStr = String(dMonth + 1).padStart(2, '0');
+      nextScheduleDate = `${dYear}-${mStr}-28`;
+    } else {
+      const nextM = (dMonth + 1) % 12;
+      const nextY = dMonth === 11 ? dYear + 1 : dYear;
+      const mStr = String(nextM + 1).padStart(2, '0');
+      nextScheduleDate = `${nextY}-${mStr}-28`;
+    }
+  } else {
+    nextScheduleDate = dMonth === 11 && dDay >= 31 ? `${dYear + 1}-12-31` : `${dYear}-12-31`;
   }
 
   const firstPayout = calculateScheduleCashPayout(

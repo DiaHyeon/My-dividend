@@ -20,7 +20,13 @@ import { fetchFundNav } from '../services/fundService';
 import { scheduleXdReminder, cancelRemindersForSymbol } from '../services/notificationService';
 import { detectPendingSplits, applySplitAdjustment, SplitDetectionResult } from '../services/splitService';
 import { getSectorsForType, getAssetSector, setAssetSector, detectSector, getSectorDefinition } from '../services/sectorService';
-import { evaluateCashTax, calculateAnnualGrossInterest } from '../services/taxService';
+import {
+  evaluateCashTax,
+  calculateAnnualGrossInterest,
+  detectCashFrequency,
+  buildCashScheduleRows,
+  fetchExistingPortfolioSavingsInterest,
+} from '../services/taxService';
 import { getAssetCurrency, setAssetCurrency, getCachedExchangeRate } from '../services/currencyService';
 import { CashAssetForm } from './CashAssetForm';
 import { CalendarPickerModal } from './CalendarPickerModal';
@@ -61,6 +67,7 @@ export const EditAssetModal: React.FC<EditAssetModalProps> = ({
   const [currentPrice, setCurrentPrice] = useState('');
   const [taxRatePercent, setTaxRatePercent] = useState('10');
   const [expectedDpu, setExpectedDpu] = useState('');
+  const [initialExpectedDpu, setInitialExpectedDpu] = useState<number>(0);
   const [xdDate, setXdDate] = useState('');
   const [isCalendarVisible, setIsCalendarVisible] = useState(false);
   const [existingScheduleId, setExistingScheduleId] = useState<string | null>(null);
@@ -69,21 +76,35 @@ export const EditAssetModal: React.FC<EditAssetModalProps> = ({
   const [interestRate, setInterestRate] = useState<string>('1.5');
   const [interestFrequency, setInterestFrequency] = useState<'MONTHLY' | 'SEMI_ANNUAL' | 'ANNUAL'>('MONTHLY');
   const [isAutoCashTax, setIsAutoCashTax] = useState(true);
+  const [existingSavingsInterest, setExistingSavingsInterest] = useState<number>(0);
 
   // Currency State for Multi-currency Support
   const [currency, setCurrency] = useState<'THB' | 'USD'>('THB');
   const [exchangeRate, setExchangeRate] = useState<number>(34.00);
   const [isFetchingRate, setIsFetchingRate] = useState(false);
 
+  // Load existing portfolio savings interest when editing CASH asset
+  useEffect(() => {
+    let mounted = true;
+    if (visible && asset?.id && assetType === 'CASH') {
+      fetchExistingPortfolioSavingsInterest(asset.id).then((total) => {
+        if (mounted) setExistingSavingsInterest(total);
+      });
+    }
+    return () => {
+      mounted = false;
+    };
+  }, [visible, asset?.id, assetType]);
+
   // Auto-calculate tax rate for CASH when deposit amount, interest rate or segment changes
   useEffect(() => {
     if (assetType === 'CASH' && isAutoCashTax) {
       const dep = parseFloat(shares) || 0;
       const rate = parseFloat(interestRate) || 0;
-      const evalResult = evaluateCashTax(dep, rate, selectedSector);
+      const evalResult = evaluateCashTax(dep, rate, selectedSector, existingSavingsInterest);
       setTaxRatePercent(evalResult.suggestedTaxRatePercent.toString());
     }
-  }, [assetType, shares, interestRate, selectedSector, isAutoCashTax]);
+  }, [assetType, shares, interestRate, selectedSector, isAutoCashTax, existingSavingsInterest]);
 
   const [isLoadingDetails, setIsLoadingDetails] = useState(false);
   const [isRefreshingPrice, setIsRefreshingPrice] = useState(false);
@@ -147,22 +168,57 @@ export const EditAssetModal: React.FC<EditAssetModalProps> = ({
           .from('dividend_schedules')
           .select('*')
           .eq('asset_id', asset.id)
-          .order('xd_date', { ascending: false })
-          .limit(1);
+          .order('xd_date', { ascending: true });
 
         if (!error && divData && divData.length > 0) {
-          const rawDpu = divData[0].dpu ? Number(divData[0].dpu) : 0;
-          setExpectedDpu(rawDpu.toString());
-          setXdDate(divData[0].xd_date || '');
-          setExistingScheduleId(divData[0].id);
-
           if (asset.asset_type === 'CASH') {
+            const validSched = divData.find((s: any) => Number(s.dpu) > 0) || divData[divData.length - 1];
+            const rawDpu = validSched.dpu ? Number(validSched.dpu) : 0;
+            setExpectedDpu(rawDpu.toString());
+            setInitialExpectedDpu(rawDpu);
+            setXdDate(divData[divData.length - 1].xd_date || '');
+            setExistingScheduleId(divData[divData.length - 1].id);
+
+            const detectedFreq = detectCashFrequency(divData.map((s: any) => s.xd_date));
+            setInterestFrequency(detectedFreq);
+            const divisor = detectedFreq === 'MONTHLY' ? 12 : detectedFreq === 'SEMI_ANNUAL' ? 2 : 1;
             if (rawDpu > 0) {
-              setInterestRate((rawDpu * 12 * 100).toFixed(2));
+              setInterestRate((rawDpu * divisor * 100).toFixed(2));
+            }
+          } else {
+            const todayKey = getLocalDateString();
+            const nonSpecial = divData.filter((s: any) => !s.is_special);
+            const pool = nonSpecial.length > 0 ? nonSpecial : divData;
+            const projected = pool.filter((s: any) => s.is_projected !== false);
+            const targetProjected =
+              projected.find((s: any) => (s.xd_date || '') >= todayKey) ||
+              projected[projected.length - 1] ||
+              null;
+
+            const latestRegular = [...pool].reverse().find((s: any) => Number(s.dpu) > 0);
+            const rawDpu =
+              targetProjected && Number(targetProjected.dpu) > 0
+                ? Number(targetProjected.dpu)
+                : latestRegular
+                ? Number(latestRegular.dpu)
+                : 0;
+
+            setExpectedDpu(rawDpu.toString());
+            setInitialExpectedDpu(rawDpu);
+
+            if (targetProjected) {
+              setXdDate(targetProjected.xd_date || '');
+              setExistingScheduleId(targetProjected.id);
+            } else {
+              const nextMonth = new Date();
+              nextMonth.setDate(nextMonth.getDate() + 30);
+              setXdDate(getLocalDateString(nextMonth));
+              setExistingScheduleId(null);
             }
           }
         } else {
           setExpectedDpu('0');
+          setInitialExpectedDpu(0);
           const nextMonth = new Date();
           nextMonth.setDate(nextMonth.getDate() + 30);
           setXdDate(getLocalDateString(nextMonth));
@@ -344,7 +400,7 @@ export const EditAssetModal: React.FC<EditAssetModalProps> = ({
       // DPU is persisted in the asset's native currency (USD for US stocks, THB otherwise) - never pre-converted
 
       const calculatedTaxRate = isNaN(parsedTaxPercent) || parsedTaxPercent < 0
-        ? (currency === 'USD' ? 0.1500 : 0.1000)
+        ? (assetType === 'CASH' ? 0 : currency === 'USD' ? 0.1500 : 0.1000)
         : Number((parsedTaxPercent / 100).toFixed(4));
 
       // 1. Update Asset table
@@ -405,19 +461,39 @@ export const EditAssetModal: React.FC<EditAssetModalProps> = ({
       // 3. Update or Insert Dividend Schedule (STOCKS & FUNDS)
       if (assetType === 'STOCKS' || assetType === 'FUNDS') {
         const targetXdDate = xdDate.trim() || getLocalDateString();
+        const dpuPrecision = Number(parsedDpu.toFixed(6));
+        const didChangeDpu = Math.abs(parsedDpu - initialExpectedDpu) > 0.000001;
 
         if (existingScheduleId) {
           await supabase
             .from('dividend_schedules')
             .update({
-              dpu: Number(parsedDpu.toFixed(4)),
+              dpu: dpuPrecision,
               xd_date: targetXdDate,
             })
             .eq('id', existingScheduleId);
+
+          if (didChangeDpu) {
+            // Sync user's explicit DPU override across all regular projected schedules (with schema fallback)
+            const { error: bulkErr } = await supabase
+              .from('dividend_schedules')
+              .update({ dpu: dpuPrecision })
+              .eq('asset_id', asset.id)
+              .eq('is_projected', true)
+              .neq('is_special', true);
+
+            if (bulkErr && (bulkErr.message?.includes('is_special') || bulkErr.code === '42703' || bulkErr.message?.includes('schema cache'))) {
+              await supabase
+                .from('dividend_schedules')
+                .update({ dpu: dpuPrecision })
+                .eq('asset_id', asset.id)
+                .eq('is_projected', true);
+            }
+          }
         } else if (parsedDpu > 0) {
           await supabase.from('dividend_schedules').insert({
             asset_id: asset.id,
-            dpu: Number(parsedDpu.toFixed(4)),
+            dpu: dpuPrecision,
             xd_date: targetXdDate,
             is_projected: true,
           });
@@ -432,44 +508,13 @@ export const EditAssetModal: React.FC<EditAssetModalProps> = ({
         await supabase.from('dividend_schedules').delete().eq('asset_id', asset.id);
 
         if (!isNaN(parsedRate) && parsedRate > 0) {
-          const currentYear = new Date().getFullYear();
-          const schedules: any[] = [];
-          const annualDpu = parsedRate / 100;
-
-          if (interestFrequency === 'MONTHLY') {
-            for (let m = 0; m < 12; m++) {
-              const d = new Date(currentYear, m, 28);
-              schedules.push({
-                asset_id: asset.id,
-                dpu: Number((annualDpu / 12).toFixed(6)),
-                xd_date: getLocalDateString(d),
-                is_projected: true,
-              });
-            }
-          } else if (interestFrequency === 'SEMI_ANNUAL') {
-            schedules.push(
-              {
-                asset_id: asset.id,
-                dpu: Number((annualDpu / 2).toFixed(6)),
-                xd_date: `${currentYear}-06-30`,
-                is_projected: true,
-              },
-              {
-                asset_id: asset.id,
-                dpu: Number((annualDpu / 2).toFixed(6)),
-                xd_date: `${currentYear}-12-31`,
-                is_projected: true,
-              }
-            );
-          } else {
-            schedules.push({
-              asset_id: asset.id,
-              dpu: Number(annualDpu.toFixed(6)),
-              xd_date: `${currentYear}-12-31`,
-              is_projected: true,
-            });
+          const earliestTxDate = existingTxs && existingTxs.length > 0
+            ? existingTxs.reduce((min: string, t: any) => (!min || (t.transaction_date && t.transaction_date < min) ? t.transaction_date : min), '')
+            : getLocalDateString();
+          const schedules = buildCashScheduleRows(asset.id, parsedRate, interestFrequency, earliestTxDate);
+          if (schedules.length > 0) {
+            await supabase.from('dividend_schedules').insert(schedules);
           }
-          await supabase.from('dividend_schedules').insert(schedules);
         }
       }
 
@@ -672,10 +717,11 @@ export const EditAssetModal: React.FC<EditAssetModalProps> = ({
                   if (nextAuto) {
                     const dep = parseFloat(shares) || 0;
                     const rate = parseFloat(interestRate) || 0;
-                    const evalResult = evaluateCashTax(dep, rate, selectedSector);
+                    const evalResult = evaluateCashTax(dep, rate, selectedSector, existingSavingsInterest);
                     setTaxRatePercent(evalResult.suggestedTaxRatePercent.toString());
                   }
                 }}
+                existingPortfolioInterest={existingSavingsInterest}
               />
             ) : (
               /* STOCKS / FUNDS FIELDS */

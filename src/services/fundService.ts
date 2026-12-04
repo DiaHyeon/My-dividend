@@ -2,8 +2,8 @@
  * This service provides Thai mutual fund search autocomplete, daily NAV retrieval, and dividend history analysis using the SEC Open API and local fund catalog.
  */
 
-import { DividendAnalysis } from './stockService';
-import { getLocalDateString } from '../utils/dateUtils';
+import { DividendAnalysis, DividendPayout, buildCycleMatchedDividendProjection, resolveCadenceFromGaps } from './stockService';
+import { parseLocalDateParts } from '../utils/dateUtils';
 import { supabase } from '../lib/supabase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { invokeStockProxy } from './proxyClient';
@@ -890,6 +890,104 @@ export async function fetchFundNav(
 }
 
 /**
+ * Analyzes SEC mutual fund dividend distribution rows using median month-gap intervals
+ * (avoiding multi-year row-count inflation) and projects future XD dates from historical cycle dates.
+ */
+export function analyzeFundDividendItems(
+  items: any[],
+  referenceDate: Date = new Date()
+): DividendAnalysis {
+  const emptyResult: DividendAnalysis = {
+    latestDpu: 0,
+    annualProjectedDpu: 0,
+    frequency: 0,
+    frequencyLabel: translate('services.freqNoHistory'),
+    lastXdDate: null,
+    projectedNextXdDates: [],
+    rawHistory: [],
+    hasDividends: false,
+  };
+
+  if (!Array.isArray(items) || items.length === 0) {
+    return emptyResult;
+  }
+
+  // Parse valid positive distributions using local calendar dates
+  const byDate = new Map<string, DividendPayout>();
+  for (const it of items) {
+    const rawDate = (it?.book_close_date || it?.dividend_date || '').split(' ')[0].trim();
+    const parsedDate = parseLocalDateParts(rawDate);
+    const amount = Number(it?.dividend_value) || 0;
+    if (!parsedDate || amount <= 0) continue;
+
+    byDate.set(rawDate, {
+      amount,
+      date: rawDate,
+      timestamp: parsedDate.getTime(),
+    });
+  }
+
+  const chrono = Array.from(byDate.values()).sort((a, b) => a.timestamp - b.timestamp);
+  if (chrono.length === 0) {
+    return emptyResult;
+  }
+
+  const latestPayout = chrono[chrono.length - 1];
+  const latestDpu = latestPayout.amount;
+  const lastXdDateStr = latestPayout.date;
+
+  // Exclude outlier special payouts (>= 2.2x median) and redundant off-cycle bursts (< 25 days after kept payout)
+  const amounts = chrono.map((p) => p.amount).sort((a, b) => a - b);
+  const medianAmount = amounts[Math.floor(amounts.length / 2)];
+  const nonOutliers =
+    chrono.length >= 4
+      ? chrono.filter((p) => p.amount < medianAmount * 2.2)
+      : chrono;
+  const outlierSafe = nonOutliers.length >= 2 ? nonOutliers : chrono;
+
+  const regularPayouts: DividendPayout[] = [];
+  for (const cur of outlierSafe) {
+    const lastKept = regularPayouts[regularPayouts.length - 1];
+    if (!lastKept || (cur.timestamp - lastKept.timestamp) / 86400000 >= 25) {
+      regularPayouts.push(cur);
+    }
+  }
+  const validRegular = regularPayouts.length >= 2 ? regularPayouts : chrono;
+
+  // Focus on trailing 3 years from latest payout so ancient cadence changes do not skew current frequency
+  const threeYearsAgoTs = latestPayout.timestamp - 3 * 366 * 86400000;
+  const recentCandidates = validRegular.filter((p) => p.timestamp >= threeYearsAgoTs);
+  const gapSample = recentCandidates.length >= 2 ? recentCandidates : validRegular;
+
+  const { frequency: freq, intervalMonths, frequencyLabel: freqLabel } = resolveCadenceFromGaps(
+    gapSample,
+    1,
+    true
+  );
+
+  const projection = buildCycleMatchedDividendProjection(
+    validRegular,
+    freq,
+    intervalMonths,
+    referenceDate
+  );
+
+  const rawHistory = [...chrono].sort((a, b) => b.timestamp - a.timestamp);
+
+  return {
+    latestDpu: projection.latestDpu,
+    annualProjectedDpu: projection.annualProjectedDpu,
+    frequency: freq,
+    frequencyLabel: freqLabel,
+    lastXdDate: lastXdDateStr,
+    projectedNextXdDates: projection.projectedNextXdDates,
+    projectedPayouts: projection.projectedPayouts,
+    rawHistory,
+    hasDividends: projection.latestDpu > 0,
+  };
+}
+
+/**
  * Fetches and analyzes dividend history for a Thai mutual fund.
  */
 export async function fetchFundDividendAnalysis(
@@ -928,21 +1026,8 @@ export async function fetchFundDividendAnalysis(
     console.warn('Edge function fund-dividends notice:', err);
   }
 
-  if (items.length === 0) {
-    return {
-      latestDpu: 0,
-      annualProjectedDpu: 0,
-      frequency: 0,
-      frequencyLabel: translate('services.freqNoHistory'),
-      lastXdDate: null,
-      projectedNextXdDates: [],
-      rawHistory: [],
-      hasDividends: false,
-    };
-  }
-
   // Filter exact matches if cleanSymbol provided (avoid substring matches like SCBDV vs SCBDV-SSF)
-  if (cleanSymbol) {
+  if (cleanSymbol && items.length > 0) {
     const exactMatches = items.filter(
       (it) => (it.class_abbr_name || '').trim().toUpperCase() === cleanSymbol
     );
@@ -951,62 +1036,7 @@ export async function fetchFundDividendAnalysis(
     }
   }
 
-  // Sort by dividend_date / book_close_date descending
-  items.sort((a, b) =>
-    (b.book_close_date || b.dividend_date || '').localeCompare(
-      a.book_close_date || a.dividend_date || ''
-    )
-  );
-
-  const latestItem = items[0];
-  const latestDpu = Number(latestItem.dividend_value) || 0;
-  const lastXdDateStr = latestItem.book_close_date
-    ? latestItem.book_close_date.split(' ')[0]
-    : latestItem.dividend_date
-    ? latestItem.dividend_date.split(' ')[0]
-    : null;
-
-  // Estimate frequency from items count in past 1-2 years
-  const freq = items.length >= 4 ? 4 : (items.length >= 2 ? 2 : 1);
-  const freqLabel =
-    freq === 4
-      ? translate('services.freqQuarterly')
-      : freq === 2
-      ? translate('services.freqSemiAnnual')
-      : translate('services.freqAnnual');
-  const annualProjectedDpu = Number((latestDpu * freq).toFixed(4));
-
-  // Generate projected next dates
-  const projectedDates: string[] = [];
-  const baseDate = new Date();
-  baseDate.setDate(baseDate.getDate() + 30);
-  const stepMonths = Math.floor(12 / freq);
-
-  for (let i = 0; i < freq; i++) {
-    const d = new Date(baseDate);
-    d.setMonth(d.getMonth() + (i * stepMonths));
-    projectedDates.push(getLocalDateString(d));
-  }
-
-  const rawHistory = items.map((it) => {
-    const dateStr = (it.book_close_date || it.dividend_date || '').split(' ')[0] || '';
-    return {
-      amount: Number(it.dividend_value) || 0,
-      date: dateStr,
-      timestamp: dateStr ? new Date(dateStr).getTime() : 0,
-    };
-  });
-
-  return {
-    latestDpu,
-    annualProjectedDpu,
-    frequency: freq,
-    frequencyLabel: freqLabel,
-    lastXdDate: lastXdDateStr,
-    projectedNextXdDates: projectedDates,
-    rawHistory,
-    hasDividends: latestDpu > 0,
-  };
+  return analyzeFundDividendItems(items);
 }
 
 /**

@@ -1,7 +1,7 @@
 // บริการคำนวณเงินปันผลและดอกเบี้ยรับสะสม พร้อมวิเคราะห์ผลตอบแทนรวมแท้จริง (Total Return = Capital Gain + Dividends)
 import { AssetSummary, Transaction, DividendSchedule } from '../types/database';
 import { resolveIsUSStock } from './currencyService';
-import { calculateScheduleCashPayout, detectCashFrequency } from './taxService';
+import { calculateCashScheduleInterest, detectCashFrequency } from './taxService';
 import { estimatePayoutDate, computeLearnedPayoutLag } from '../utils/dateUtils';
 
 export interface AssetReturnMetrics {
@@ -21,6 +21,53 @@ export interface PortfolioReturnMetrics {
   totalReturn: number;
   totalReturnPercent: number;
   assetMetrics: Record<string, AssetReturnMetrics>;
+}
+
+/**
+ * คำนวณจำนวนหุ้นที่มีสิทธิรับปันผล/ดอกเบี้ยของแต่ละรอบตามกฎ Strict XD Cutoff
+ * พร้อม Fallback แบบปลอดภัยเมื่อมีประวัติธุรกรรม เพื่อไม่ให้นำ net_shares ปัจจุบันไปนับย้อนหลังก่อนเข้าซื้อ
+ */
+export function resolveScheduleEligiblePosition(
+  asset: { id: string; asset_type?: string; net_shares?: number },
+  schedule: Pick<DividendSchedule, 'asset_id' | 'xd_date' | 'payment_date' | 'is_projected'>,
+  transactions: Transaction[]
+): { eligibleShares: number; effectiveTxs: Transaction[] } {
+  const isCashAsset = asset.asset_type === 'CASH';
+  const assetTxs = transactions.filter((t) => t.asset_id === asset.id);
+
+  // Strict XD Cutoff:
+  // สำหรับ CASH: รวมเงินฝากที่ทำในวันตัดรอบหรือก่อนหน้า (<= xd_date)
+  // สำหรับ STOCKS/FUNDS: นับเฉพาะไม้ที่ซื้อก่อนวันขึ้นเครื่องหมาย XD (< xd_date)
+  const eligibleTxs = assetTxs.filter((t) =>
+    isCashAsset
+      ? t.transaction_date <= schedule.xd_date
+      : t.transaction_date < schedule.xd_date
+  );
+
+  let eligibleShares = eligibleTxs.reduce(
+    (sum, t) => sum + (t.type === 'BUY' ? Number(t.shares) : -Number(t.shares)),
+    0
+  );
+  let effectiveTxs = eligibleTxs;
+
+  // Fallback สำหรับปันผลที่ยืนยันรับจริงแล้ว (is_projected === false) กรณีบันทึกซื้อวัน XD หรือคลาดเคลื่อนถึงวันจ่ายเงิน
+  // หากสินทรัพย์นี้มีประวัติธุรกรรมอยู่แล้วแต่ถือครอง 0 หุ้น ณ วัน cutoff จะไม่ดึง net_shares ปัจจุบันมานับย้อนหลัง
+  if (eligibleShares <= 0 && schedule.is_projected === false) {
+    const cutoff = schedule.payment_date || schedule.xd_date;
+    const fallbackTxs = assetTxs.filter((t) => t.transaction_date <= cutoff);
+    const fallbackShares = fallbackTxs.reduce(
+      (sum, t) => sum + (t.type === 'BUY' ? Number(t.shares) : -Number(t.shares)),
+      0
+    );
+    if (fallbackShares > 0) {
+      eligibleShares = fallbackShares;
+      effectiveTxs = fallbackTxs;
+    } else if (assetTxs.length === 0 && Number(asset.net_shares) > 0) {
+      eligibleShares = Number(asset.net_shares);
+    }
+  }
+
+  return { eligibleShares, effectiveTxs };
 }
 
 /**
@@ -74,39 +121,11 @@ export function calculatePortfolioReturns(
       const isReceived = schedule.is_projected === false || payoutDateObj.getTime() <= today.getTime();
       if (!isReceived) return;
 
-      // กรองเฉพาะธุรกรรมที่ซื้อก่อนวัน Cutoff
-      const eligibleTxs = transactions.filter((t) => {
-        if (t.asset_id !== asset.id) return false;
-        return isCashAsset
-          ? t.transaction_date <= schedule.xd_date
-          : t.transaction_date < schedule.xd_date;
-      });
-
-      let eligibleShares = eligibleTxs.reduce(
-        (sum, t) => sum + (t.type === 'BUY' ? Number(t.shares) : -Number(t.shares)),
-        0
+      const { eligibleShares, effectiveTxs } = resolveScheduleEligiblePosition(
+        asset,
+        schedule,
+        transactions
       );
-
-      // Fallback สำหรับเงินปันผล/ดอกเบี้ยที่ยืนยันว่าได้รับแล้ว (is_projected === false)
-      // ป้องกันยอดเงินปันผลที่ได้รับจริงหายไป หากผู้ใช้บันทึกวันที่ซื้อคาบเกี่ยวกับวัน XD
-      let effectiveTxs = eligibleTxs;
-      if (eligibleShares <= 0 && schedule.is_projected === false) {
-        const cutoff = schedule.payment_date || schedule.xd_date;
-        const fallbackTxs = transactions.filter((t) => {
-          if (t.asset_id !== asset.id) return false;
-          return t.transaction_date <= cutoff;
-        });
-        const fallbackShares = fallbackTxs.reduce(
-          (sum, t) => sum + (t.type === 'BUY' ? Number(t.shares) : -Number(t.shares)),
-          0
-        );
-        if (fallbackShares > 0) {
-          eligibleShares = fallbackShares;
-          effectiveTxs = fallbackTxs;
-        } else if (Number(asset.net_shares) > 0) {
-          eligibleShares = Number(asset.net_shares);
-        }
-      }
 
       if (eligibleShares <= 0) return;
 
@@ -118,34 +137,15 @@ export function calculatePortfolioReturns(
         const divisor = freq === 'MONTHLY' ? 12 : freq === 'SEMI_ANNUAL' ? 2 : 1;
         const annualRatePct = dpu * divisor * 100;
 
-        const hasWithdrawals = effectiveTxs.some((t) => t.type === 'SELL');
-        if (hasWithdrawals) {
-          const firstDepDate = effectiveTxs.find((t) => t.type === 'BUY')?.transaction_date || schedule.xd_date;
-          const res = calculateScheduleCashPayout(
-            eligibleShares,
-            annualRatePct,
-            taxRate,
-            firstDepDate,
-            schedule.xd_date,
-            freq
-          );
-          payoutNet = res.netInterest;
-        } else {
-          effectiveTxs.forEach((t) => {
-            if (t.type !== 'BUY') return;
-            const txAmount = Number(t.shares) || 0;
-            if (txAmount <= 0) return;
-            const res = calculateScheduleCashPayout(
-              txAmount,
-              annualRatePct,
-              taxRate,
-              t.transaction_date,
-              schedule.xd_date,
-              freq
-            );
-            payoutNet += res.netInterest;
-          });
-        }
+        const res = calculateCashScheduleInterest(
+          effectiveTxs,
+          annualRatePct,
+          taxRate,
+          schedule.xd_date,
+          freq,
+          eligibleShares
+        );
+        payoutNet = res.netInterest;
       } else {
         const isConfirmed = schedule.is_projected === false;
         const effectiveRate = isUS
@@ -213,5 +213,51 @@ export function calculatePortfolioReturns(
     totalReturn,
     totalReturnPercent,
     assetMetrics,
+  };
+}
+
+export interface AnnualYoYInput {
+  payoutYear: number;
+  netAmount: number;
+}
+
+export interface AnnualYoYMetrics {
+  currentYearTotal: number;
+  priorYearTotal: number;
+  diff: number;
+  yoyPercent: number;
+  hasPriorYearData: boolean;
+}
+
+/**
+ * Computes strictly calendar-year-to-calendar-year dividend comparison (currentYear vs currentYear - 1),
+ * preventing payouts from older years (currentYear - 2 or earlier) from inflating priorYearTotal.
+ */
+export function calculateAnnualYoYMetrics(
+  items: AnnualYoYInput[],
+  currentYear: number
+): AnnualYoYMetrics {
+  let currentYearTotal = 0;
+  let priorYearTotal = 0;
+  const priorYear = currentYear - 1;
+
+  for (const item of items) {
+    if (item.payoutYear === currentYear) {
+      currentYearTotal += item.netAmount;
+    } else if (item.payoutYear === priorYear) {
+      priorYearTotal += item.netAmount;
+    }
+  }
+
+  const diff = currentYearTotal - priorYearTotal;
+  const hasPriorYearData = priorYearTotal > 0;
+  const yoyPercent = hasPriorYearData ? (diff / priorYearTotal) * 100 : 0;
+
+  return {
+    currentYearTotal,
+    priorYearTotal,
+    diff,
+    yoyPercent,
+    hasPriorYearData,
   };
 }

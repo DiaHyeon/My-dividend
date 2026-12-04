@@ -43,11 +43,22 @@ process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANO
 
 // 2. Load compiled services
 const { parseLocalDateParts, computeLearnedPayoutLag, estimatePayoutDate, getLocalDateString } = require('../scratch/test_build/src/utils/dateUtils');
-const { detectCashFrequency, calculateScheduleCashPayout, calculateCashCycleInfo } = require('../scratch/test_build/src/services/taxService');
-const { calculatePortfolioReturns } = require('../scratch/test_build/src/services/returnService');
+const {
+  detectCashFrequency,
+  calculateScheduleCashPayout,
+  calculateCashCycleInfo,
+  calculateCashScheduleInterest,
+  buildCashScheduleRows,
+  getCashAnnualRatePercent,
+  calculatePortfolioCashTaxSummary,
+  evaluateCashTax,
+} = require('../scratch/test_build/src/services/taxService');
+const { calculatePortfolioReturns, calculateAnnualYoYMetrics, resolveScheduleEligiblePosition } = require('../scratch/test_build/src/services/returnService');
 const { generateCsvTemplate, exportPortfolioToCsv, parseAndValidateCsv } = require('../scratch/test_build/src/services/csvService');
 const { resolveIsUSStock } = require('../scratch/test_build/src/services/currencyService');
-const { resolveTargetStockSymbol } = require('../scratch/test_build/src/services/stockService');
+const { resolveTargetStockSymbol, analyzeStockDividendHistory } = require('../scratch/test_build/src/services/stockService');
+const { analyzeFundDividendItems } = require('../scratch/test_build/src/services/fundService');
+const { calculateSplitAdjustedScheduleDpu } = require('../scratch/test_build/src/services/splitService');
 const { getBenchmarkComparison } = require('../scratch/test_build/src/services/benchmarkService');
 
 let passedTests = 0;
@@ -214,6 +225,133 @@ async function main() {
     assert.ok(Math.abs(partial.grossInterest - expected) < 0.01);
   });
 
+  runTest('2.7 calculateCashScheduleInterest computes piecewise daily balance across deposits and partial withdrawal', () => {
+    // Semi-annual cycle for 2026-06-30 starts 2026-01-01
+    // Deposit 100,000 on 2026-01-01, withdraw 90,000 on 2026-06-29 (179 days @ 100k + 1 day @ 10k)
+    const txs = [
+      { type: 'BUY', shares: 100000, transaction_date: '2026-01-01' },
+      { type: 'SELL', shares: 90000, transaction_date: '2026-06-29' },
+    ];
+    const res = calculateCashScheduleInterest(txs, 2.0, 0, '2026-06-30', 'SEMI_ANNUAL');
+    const expected = ((100000 * 0.02 * 179) + (10000 * 0.02 * 1)) / 365;
+    assert.ok(Math.abs(res.grossInterest - expected) < 0.01, `Expected ~${expected.toFixed(2)}, got ${res.grossInterest.toFixed(2)}`);
+  });
+
+  runTest('2.8 calculateCashScheduleInterest handles unsorted txs, mid-cycle deposit + withdrawal, and same-day 0-interest', () => {
+    const txs = [
+      { type: 'SELL', shares: 20000, transaction_date: '2026-06-20' },
+      { type: 'BUY', shares: 100000, transaction_date: '2026-06-01' },
+      { type: 'BUY', shares: 50000, transaction_date: '2026-06-30' }, // same day as payout -> 0 days
+    ];
+    const res = calculateCashScheduleInterest(txs, 1.5, 0, '2026-06-30', 'SEMI_ANNUAL');
+    // 19 days (Jun 1..20) @ 100k + 10 days (Jun 20..30) @ 80k
+    const expected = ((100000 * 0.015 * 19) + (80000 * 0.015 * 10)) / 365;
+    assert.ok(Math.abs(res.grossInterest - expected) < 0.01, `Expected ~${expected.toFixed(2)}, got ${res.grossInterest.toFixed(2)}`);
+  });
+
+  runTest('2.9 buildCashScheduleRows generates forward 12M schedules even when opened in December', () => {
+    const rows = buildCashScheduleRows('cash-dec', 1.5, 'MONTHLY', '2026-12-04');
+    assert.ok(rows.length >= 12, `Expected >= 12 upcoming monthly rows, got ${rows.length}`);
+    assert.ok(rows.every((r) => r.xd_date > '2026-12-04'), 'No past schedules before deposit date');
+    assert.strictEqual(rows[0].xd_date, '2026-12-28');
+    assert.strictEqual(getCashAnnualRatePercent(rows), 1.5);
+  });
+
+  runTest('2.10 calculatePortfolioCashTaxSummary isolates FixedDeposit from 20k THB savings quota', () => {
+    const summary = calculatePortfolioCashTaxSummary([
+      { depositAmount: 1000000, interestRate: 1.5, segmentId: 'DigitalSavings', taxRate: 0 }, // 15,000 THB
+      { depositAmount: 500000, interestRate: 2.0, segmentId: 'FixedDeposit', taxRate: 0.15 }, // 10,000 THB (tax 1,500)
+    ]);
+    assert.strictEqual(summary.savingsGrossInterest, 15000);
+    assert.strictEqual(summary.totalAnnualGrossInterest, 25000);
+    assert.strictEqual(summary.isExceededLimit, false, 'Savings 15k <= 20k must not exceed limit despite 10k FixedDeposit');
+    assert.strictEqual(summary.remainingQuota, 5000);
+    assert.strictEqual(summary.totalAnnualTax, 1500);
+  });
+
+  runTest('2.11 Monthly CASH 6-decimal dpu precision avoids 1.50% -> 1.56% drift across common rates', () => {
+    for (const ratePct of [0.25, 1.5, 1.75, 2.0, 2.22]) {
+      const rows = buildCashScheduleRows('cash-monthly', ratePct, 'MONTHLY', '2026-01-01');
+      assert.ok(rows.length >= 12);
+      const recovered = getCashAnnualRatePercent(rows);
+      assert.ok(Math.abs(recovered - ratePct) < 0.005, `Rate ${ratePct}% drifted to ${recovered}%`);
+    }
+  });
+
+  runTest('2.12 calculateCashScheduleInterest handles multiple deposits + withdrawal + full exit cleanly', () => {
+    // Cycle 2026-01-01 .. 2026-06-30 (181 days)
+    // Jan 1: +50,000; Apr 1 (90 days later): +50,000 -> 100,000; Jun 1 (61 days later): -30,000 -> 70,000 for remaining 29 days
+    const txs = [
+      { type: 'BUY', shares: 50000, transaction_date: '2026-01-01' },
+      { type: 'BUY', shares: 50000, transaction_date: '2026-04-01' },
+      { type: 'SELL', shares: 30000, transaction_date: '2026-06-01' },
+    ];
+    const res = calculateCashScheduleInterest(txs, 2.0, 0.15, '2026-06-30', 'SEMI_ANNUAL');
+    const expectedGross = ((50000 * 0.02 * 90) + (100000 * 0.02 * 61) + (70000 * 0.02 * 29)) / 365;
+    const expectedNet = expectedGross * 0.85;
+    assert.ok(Math.abs(res.grossInterest - expectedGross) < 0.01);
+    assert.ok(Math.abs(res.netInterest - expectedNet) < 0.01);
+
+    // Full withdrawal before cycle end
+    const fullExitTxs = [
+      { type: 'BUY', shares: 100000, transaction_date: '2026-01-01' },
+      { type: 'SELL', shares: 100000, transaction_date: '2026-03-01' }, // 59 days @ 100k, then 0
+    ];
+    const exitRes = calculateCashScheduleInterest(fullExitTxs, 2.0, 0, '2026-06-30', 'SEMI_ANNUAL');
+    const expectedExit = (100000 * 0.02 * 59) / 365;
+    assert.ok(Math.abs(exitRes.grossInterest - expectedExit) < 0.01);
+  });
+
+  runTest('2.13 evaluateCashTax enforces 20k THB threshold across multiple savings accounts and FixedDeposit', () => {
+    // Existing portfolio savings interest = 15,000 THB; new deposit 400,000 @ 1.5% = 6,000 THB -> total 21,000 > 20,000 -> 15%
+    const exceeded = evaluateCashTax(400000, 1.5, 'DigitalSavings', 15000);
+    assert.strictEqual(exceeded.isExceededLimit, true);
+    assert.strictEqual(exceeded.suggestedTaxRatePercent, 15);
+
+    // New deposit 300,000 @ 1.5% = 4,500 THB -> total 19,500 <= 20,000 -> 0%, remaining 500
+    const safe = evaluateCashTax(300000, 1.5, 'DigitalSavings', 15000);
+    assert.strictEqual(safe.isExceededLimit, false);
+    assert.strictEqual(safe.suggestedTaxRatePercent, 0);
+    assert.strictEqual(safe.remainingLimit, 500);
+
+    // Fixed deposit always suggests 15% regardless of 20k quota
+    const fixed = evaluateCashTax(100000, 2.0, 'FixedDeposit', 0);
+    assert.strictEqual(fixed.isFixedDeposit, true);
+    assert.strictEqual(fixed.suggestedTaxRatePercent, 15);
+  });
+
+  runTest('2.14 buildCashScheduleRows handles end-of-year SEMI_ANNUAL and ANNUAL boundaries', () => {
+    const semiEnd = buildCashScheduleRows('c-semi', 1.5, 'SEMI_ANNUAL', '2026-12-31');
+    assert.ok(semiEnd.length >= 2);
+    assert.strictEqual(semiEnd[0].xd_date, '2027-06-30');
+    assert.strictEqual(semiEnd[1].xd_date, '2027-12-31');
+
+    const annualEnd = buildCashScheduleRows('c-ann', 2.0, 'ANNUAL', '2026-12-31');
+    assert.ok(annualEnd.length >= 1);
+    assert.strictEqual(annualEnd[0].xd_date, '2027-12-31');
+  });
+
+  runTest('2.15 calculatePortfolioReturns preserves historical CASH interest with multi-buy and partial withdrawal', () => {
+    const assets = [
+      { id: 'cash-main', symbol: 'Kept', asset_type: 'CASH', currency: 'THB', net_shares: 60000, current_price: 1.0, total_cost: 60000, market_value: 60000, tax_rate: 0 }
+    ];
+    const transactions = [
+      { id: 'tx-c1', asset_id: 'cash-main', type: 'BUY', shares: 100000, price_per_share: 1.0, transaction_date: '2026-01-01' },
+      { id: 'tx-c2', asset_id: 'cash-main', type: 'SELL', shares: 40000, price_per_share: 1.0, transaction_date: '2026-06-01' },
+    ];
+    const nextYr = new Date().getFullYear() + 1;
+    const schedules = [
+      { id: 'sc-1', asset_id: 'cash-main', dpu: 0.01, xd_date: '2026-06-30', is_projected: false }, // 2.0% SEMI_ANNUAL
+      { id: 'sc-2', asset_id: 'cash-main', dpu: 0.01, xd_date: `${nextYr}-06-30`, is_projected: true }, // future -> excluded
+      { id: 'sc-3', asset_id: 'cash-main', dpu: 0.01, xd_date: `${nextYr}-12-31`, is_projected: true }, // future -> excluded
+      { id: 'sc-4', asset_id: 'cash-main', dpu: 0.01, xd_date: `${nextYr + 1}-06-30`, is_projected: true }, // future -> excluded
+    ];
+    const ret = calculatePortfolioReturns(assets, transactions, schedules, 34.0);
+    // Jan 1 .. Jun 1 (151 days @ 100k) + Jun 1 .. Jun 30 (29 days @ 60k)
+    const expected = ((100000 * 0.02 * 151) + (60000 * 0.02 * 29)) / 365;
+    assert.ok(Math.abs(ret.totalCumulativeDividends - expected) < 0.05, `Expected ~${expected.toFixed(2)}, got ${ret.totalCumulativeDividends.toFixed(2)}`);
+  });
+
   // -------------------------------------------------------------
   // SUITE 3: Confirmed Payouts Fallback when eligibleShares <= 0 (Issue 9, 1)
   // -------------------------------------------------------------
@@ -306,6 +444,66 @@ async function main() {
     // 10 shares * 0.25 USD * 36.50 locked rate * (1 - 0.15 tax) = 77.5625 THB
     const expected = 10 * 0.25 * 36.50 * 0.85;
     assert.strictEqual(res.totalCumulativeDividends, expected);
+  });
+
+  runTest('3.6 resolveScheduleEligiblePosition blocks net_shares leak into pre-ownership historical schedules', () => {
+    // Asset currently holds 1,000 shares bought in 2026-06-01, but has an older 2025 schedule
+    const asset = {
+      id: 'asset-pre',
+      symbol: 'SCB',
+      asset_type: 'STOCKS',
+      currency: 'THB',
+      net_shares: 1000,
+      total_cost: 110000,
+      market_value: 115000,
+      tax_rate: 0.1,
+    };
+    const transactions = [
+      { id: 'tx-pre-1', asset_id: 'asset-pre', type: 'BUY', shares: 1000, price_per_share: 110, transaction_date: '2026-06-01' },
+    ];
+    const oldConfirmedSchedule = {
+      id: 'sch-pre-1',
+      asset_id: 'asset-pre',
+      dpu: 5.0,
+      xd_date: '2025-04-01',
+      payment_date: '2025-04-20',
+      is_projected: false,
+    };
+
+    const resolved = resolveScheduleEligiblePosition(asset, oldConfirmedSchedule, transactions);
+    assert.strictEqual(resolved.eligibleShares, 0);
+
+    const res = calculatePortfolioReturns([asset], transactions, [oldConfirmedSchedule], 34.0);
+    assert.strictEqual(res.totalCumulativeDividends, 0);
+  });
+
+  runTest('3.7 calculatePortfolioReturns preserves unconfirmed past payouts on archived Thai stocks/funds after full exit', () => {
+    const archivedAsset = {
+      id: 'arch-thai-1',
+      symbol: 'ADVANC',
+      asset_type: 'STOCKS',
+      currency: 'THB',
+      tax_rate: 0.1,
+      is_archived: true,
+    };
+    const txs = [
+      { id: 'tx-a1', asset_id: 'arch-thai-1', type: 'BUY', shares: 100, price_per_share: 220, transaction_date: '2025-01-10' },
+      { id: 'tx-a2', asset_id: 'arch-thai-1', type: 'SELL', shares: 100, price_per_share: 260, transaction_date: '2026-05-15' },
+    ];
+    const scheds = [
+      // Past Thai dividend whose payout date already passed, even though user never tapped Confirm (is_projected: true, payment_date: null)
+      { id: 'sch-a1', asset_id: 'arch-thai-1', dpu: 4.5, xd_date: '2026-03-01', payment_date: null, is_projected: true },
+    ];
+
+    const res = calculatePortfolioReturns([], txs, scheds, 34.0, [archivedAsset]);
+    // 100 shares * 4.5 * (1 - 0.10) = 405 THB MUST be preserved!
+    assert.strictEqual(res.totalCumulativeDividends, 405);
+
+    const fs = require('fs');
+    const path = require('path');
+    const dashCode = fs.readFileSync(path.join(__dirname, '../src/screens/Dashboard.tsx'), 'utf8');
+    assert.ok(dashCode.includes(".lte('xd_date', todayKey)"), 'Dashboard archived schedule fetch must use xd_date <= todayKey');
+    assert.ok(!dashCode.includes("is_projected.eq.false,payment_date.not.is.null"), 'Dashboard must not drop unconfirmed past archived schedules');
   });
 
   // -------------------------------------------------------------
@@ -512,6 +710,154 @@ async function main() {
     assert.strictEqual(frequencyLabel, 'ปีละ 1 ครั้ง (Annual)');
   });
 
+  runTest('5.6 analyzeFundDividendItems detects Annual frequency for multi-year history without 4x inflation', () => {
+    // 5 consecutive annual payouts -> MUST detect frequency = 1 (never 4 from items.length >= 4)
+    const items = [
+      { book_close_date: '2026-01-31 00:00:00', dividend_value: 0.45, class_abbr_name: 'K-TEST-D' },
+      { book_close_date: '2025-01-31 00:00:00', dividend_value: 0.42, class_abbr_name: 'K-TEST-D' },
+      { book_close_date: '2024-01-31 00:00:00', dividend_value: 0.40, class_abbr_name: 'K-TEST-D' },
+      { book_close_date: '2023-01-31 00:00:00', dividend_value: 0.38, class_abbr_name: 'K-TEST-D' },
+      { book_close_date: '2022-01-31 00:00:00', dividend_value: 0.35, class_abbr_name: 'K-TEST-D' },
+    ];
+    const refDate = parseLocalDateParts('2026-12-04');
+    const res = analyzeFundDividendItems(items, refDate);
+    assert.strictEqual(res.hasDividends, true);
+    assert.strictEqual(res.frequency, 1);
+    assert.strictEqual(res.latestDpu, 0.45);
+    assert.strictEqual(res.annualProjectedDpu, 0.45);
+    assert.deepStrictEqual(res.projectedNextXdDates, ['2027-01-31']);
+  });
+
+  runTest('5.7 analyzeFundDividendItems detects Quarterly/Semi-Annual cadence and prevents Feb 31st overflow', () => {
+    const quarterlyItems = [
+      { book_close_date: '2026-11-30', dividend_value: 0.20 },
+      { book_close_date: '2026-08-31', dividend_value: 0.20 },
+      { book_close_date: '2026-05-31', dividend_value: 0.20 },
+      { book_close_date: '2026-02-28', dividend_value: 0.20 },
+      // Off-cycle special payout 10 days after Aug 31 should not inflate cadence to Monthly
+      { book_close_date: '2026-09-10', dividend_value: 0.50 },
+    ];
+    const refDate = parseLocalDateParts('2026-12-04');
+    const qRes = analyzeFundDividendItems(quarterlyItems, refDate);
+    assert.strictEqual(qRes.frequency, 4);
+    assert.strictEqual(qRes.annualProjectedDpu, 0.8);
+    assert.deepStrictEqual(qRes.projectedNextXdDates, [
+      '2027-02-28',
+      '2027-05-31',
+      '2027-08-31',
+      '2027-11-30',
+    ]);
+
+    const leapAnnual = [{ book_close_date: '2024-02-29', dividend_value: 0.60 }];
+    const lRes = analyzeFundDividendItems(leapAnnual, refDate);
+    assert.strictEqual(lRes.frequency, 1);
+    assert.deepStrictEqual(lRes.projectedNextXdDates, ['2027-02-28']);
+  });
+
+  runTest('5.8 calculateSplitAdjustedScheduleDpu keeps pre-split and post-split lifetime dividends exact', () => {
+    const assetId = 'nvda-split-test';
+    const fxRate = 34.0;
+    const taxRate = 0.15;
+    const assetMeta = {
+      id: assetId,
+      symbol: 'NVDA',
+      asset_type: 'STOCKS',
+      currency: 'USD',
+      tax_rate: taxRate,
+      net_shares: 10,
+      total_cost: 170000,
+      market_value: 400000,
+    };
+
+    const preSplitTxs = [
+      { id: 't1', asset_id: assetId, type: 'BUY', shares: 10, price_per_share: 17000, transaction_date: '2024-01-01' },
+    ];
+    const preSplitScheds = [
+      { id: 's1', asset_id: assetId, dpu: 0.04, xd_date: '2024-03-05', payment_date: '2024-03-27', is_projected: false, received_fx_rate: fxRate },
+    ];
+    const before = calculatePortfolioReturns([assetMeta], preSplitTxs, preSplitScheds, fxRate);
+
+    // Apply 10:1 split (2024-06-10): shares 10 -> 100, historical DPU 0.04 -> 0.004
+    const ratio = 10;
+    const postSplitAsset = { ...assetMeta, net_shares: 100 };
+    const postSplitTxs = [{ ...preSplitTxs[0], shares: 100, price_per_share: 1700 }];
+    const postSplitScheds = [
+      { ...preSplitScheds[0], dpu: calculateSplitAdjustedScheduleDpu(0.04, ratio) },
+      // Future post-split dividend confirmed after split (0.01 USD/share)
+      { id: 's2', asset_id: assetId, dpu: 0.01, xd_date: '2024-09-12', payment_date: '2024-10-03', is_projected: false, received_fx_rate: fxRate },
+    ];
+    const after = calculatePortfolioReturns([postSplitAsset], postSplitTxs, postSplitScheds, fxRate);
+
+    const expectedS1Net = 10 * 0.04 * fxRate * (1 - taxRate);
+    const expectedS2Net = 100 * 0.01 * fxRate * (1 - taxRate);
+    assert.ok(Math.abs(before.totalCumulativeDividends - expectedS1Net) < 0.0001);
+    assert.ok(Math.abs(after.totalCumulativeDividends - (expectedS1Net + expectedS2Net)) < 0.0001);
+
+    // 6-decimal precision preserves non-power-of-10 splits (e.g. 3:1)
+    assert.strictEqual(calculateSplitAdjustedScheduleDpu(0.05, 3), 0.016667);
+  });
+
+  runTest('5.9 splitService adjusts historical pre-split DPU at 6-decimal precision while protecting confirmed post-split payouts', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const code = fs.readFileSync(path.join(__dirname, '../src/services/splitService.ts'), 'utf8');
+    assert.ok(code.includes('sch.xd_date < split.date || Boolean(sch.is_projected)'), 'Must adjust pre-split and projected schedules');
+    assert.ok(code.includes('.toFixed(6)'), 'Must persist split-adjusted DPU at 6-decimal precision');
+  });
+
+  runTest('5.10 analyzeStockDividendHistory sums uneven interim/final Thai payouts and preserves seasonal cycles', () => {
+    // Uneven Thai stock cadence: Final in Apr (6.00) + Interim in Aug (4.00) = 10.00/year
+    const payouts = [
+      { date: '2025-04-02', amount: 5.50, timestamp: parseLocalDateParts('2025-04-02').getTime() },
+      { date: '2025-08-20', amount: 3.80, timestamp: parseLocalDateParts('2025-08-20').getTime() },
+      { date: '2026-04-02', amount: 6.00, timestamp: parseLocalDateParts('2026-04-02').getTime() },
+      { date: '2026-08-20', amount: 4.00, timestamp: parseLocalDateParts('2026-08-20').getTime() },
+    ];
+    const refDate = parseLocalDateParts('2026-12-04');
+    const res = analyzeStockDividendHistory(payouts, true, refDate);
+
+    assert.strictEqual(res.frequency, 2);
+    assert.strictEqual(res.latestDpu, 4.00);
+    // MUST sum trailing cycle (6.00 + 4.00 = 10.00), NOT multiply latestDpu * 2 (8.00)!
+    assert.strictEqual(res.annualProjectedDpu, 10.00);
+    assert.deepStrictEqual(res.projectedPayouts, [
+      { xdDate: '2027-04-02', dpu: 6.00 },
+      { xdDate: '2027-08-20', dpu: 4.00 },
+    ]);
+  });
+
+  runTest('5.11 analyzeStockDividendHistory handles monthly ETF cadence cleanly without off-cycle false positives', () => {
+    const monthlyPayouts = [];
+    for (let m = 0; m < 12; m++) {
+      const monthStr = String(m + 1).padStart(2, '0');
+      const dStr = `2026-${monthStr}-15`;
+      monthlyPayouts.push({
+        date: dStr,
+        amount: m % 2 === 0 ? 0.30 : 0.35,
+        timestamp: parseLocalDateParts(dStr).getTime(),
+      });
+    }
+    const refDate = parseLocalDateParts('2026-12-20');
+    const res = analyzeStockDividendHistory(monthlyPayouts, false, refDate);
+    assert.strictEqual(res.frequency, 12);
+    assert.strictEqual(res.projectedNextXdDates.length, 12);
+    assert.strictEqual(res.annualProjectedDpu, 3.9); // 6 * 0.30 + 6 * 0.35 = 3.90
+  });
+
+  runTest('5.12 AddAssetModal enforces strict XD cutoff (>) and EditAssetModal syncs DPU overrides across projected schedules', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const addCode = fs.readFileSync(path.join(__dirname, '../src/components/AddAssetModal.tsx'), 'utf8');
+    const editCode = fs.readFileSync(path.join(__dirname, '../src/components/EditAssetModal.tsx'), 'utf8');
+
+    assert.ok(addCode.includes('p.xdDate > effectiveDate'), 'AddAssetModal preview must use strict > effectiveDate');
+    assert.ok(addCode.includes('d > effectiveDate'), 'AddAssetModal fallback preview must use strict > effectiveDate');
+    assert.ok(!addCode.includes('xdDate >= effectiveDate'), 'AddAssetModal must not award dividend when bought on XD date');
+
+    assert.ok(editCode.includes('didChangeDpu'), 'EditAssetModal must propagate explicit DPU changes across regular projected schedules');
+    assert.ok(editCode.includes(".eq('is_projected', true)"), 'EditAssetModal bulk sync must target projected schedules only');
+  });
+
   // -------------------------------------------------------------
   // SUITE 6: Special Dividend Forward Yield Isolation (Issue 8)
   // -------------------------------------------------------------
@@ -544,6 +890,27 @@ async function main() {
 
     // Total cashflow remains preserved
     assert.strictEqual(projectedAnnualNetDividend, 6000);
+  });
+
+  runTest('6.2 calculateAnnualYoYMetrics strictly compares currentYear vs currentYear - 1 (ignores older years)', () => {
+    const items = [
+      { payoutYear: 2023, netAmount: 10000 }, // Must NOT leak into 2025
+      { payoutYear: 2024, netAmount: 12000 }, // Must NOT leak into 2025
+      { payoutYear: 2025, netAmount: 20000 }, // Prior Year
+      { payoutYear: 2026, netAmount: 25000 }, // Current Calendar Year
+      { payoutYear: 2027, netAmount: 30000 }, // Future Year (Rolling horizon shouldn't distort 2026 YoY)
+    ];
+
+    const res = calculateAnnualYoYMetrics(items, 2026);
+    assert.strictEqual(res.priorYearTotal, 20000);
+    assert.strictEqual(res.currentYearTotal, 25000);
+    assert.strictEqual(res.diff, 5000);
+    assert.strictEqual(res.hasPriorYearData, true);
+    assert.strictEqual(res.yoyPercent, 25);
+
+    const firstYearRes = calculateAnnualYoYMetrics([{ payoutYear: 2026, netAmount: 5000 }], 2026);
+    assert.strictEqual(firstYearRes.hasPriorYearData, false);
+    assert.strictEqual(firstYearRes.priorYearTotal, 0);
   });
 
   // -------------------------------------------------------------

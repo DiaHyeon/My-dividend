@@ -36,14 +36,14 @@ import { AdjustDividendModal, AdjustDividendTarget, getSpecialScheduleIds } from
 import { AnnualComparisonSheet, PriorYearDividendItem } from '../components/AnnualComparisonSheet';
 
 import { getAllAssetCurrencies, getCachedExchangeRate, resolveIsUSStock } from '../services/currencyService';
-import { calculateScheduleCashPayout, detectCashFrequency } from '../services/taxService';
+import { calculateCashScheduleInterest, detectCashFrequency } from '../services/taxService';
 import { consolidateDuplicateAssets } from '../services/assetConsolidationService';
 import { usePrivacyMode } from '../services/privacyService';
 import { ensureAuthenticated, signOut } from '../services/authService';
 import { getTimeGreeting, getUserDisplayName } from '../services/userService';
 import { syncDailyPricesIfNeeded, autoLockPastForeignDividendRates } from '../services/priceSyncService';
 import { cleanOrphanedReminders, syncAllUpcomingXdReminders, checkAndPromptNotificationPermission } from '../services/notificationService';
-import { calculatePortfolioReturns } from '../services/returnService';
+import { calculatePortfolioReturns, calculateAnnualYoYMetrics, resolveScheduleEligiblePosition, AnnualYoYInput } from '../services/returnService';
 import { getCachedPortfolio, savePortfolioCache, notifyOffline } from '../services/portfolioCacheService';
 import { getLocalDateString, parseLocalDateParts, estimatePayoutDate, computeLearnedPayoutLag } from '../utils/dateUtils';
 import { portfolioEvents } from '../services/eventService';
@@ -314,18 +314,29 @@ export const Dashboard: React.FC<DashboardProps> = ({
           }
         }
 
-        // Fetch past received schedules for archived assets to preserve lifetime cumulative dividends
+        // Fetch past schedules (xd_date <= today) for archived assets to preserve lifetime cumulative dividends,
+        // including Thai stocks/funds whose payout date already passed without manual confirmation
         if (archivedAssetsList.length > 0) {
           try {
             const archivedIds = archivedAssetsList.map((a) => a.id);
-            const { data: archivedSchedules } = await supabase
+            const todayKey = getLocalDateString();
+            const { data: archivedSchedules, error: archErr } = await supabase
               .from('dividend_schedules')
               .select('*')
               .in('asset_id', archivedIds)
-              .or('is_projected.eq.false,payment_date.not.is.null');
+              .lte('xd_date', todayKey);
 
-            if (archivedSchedules && archivedSchedules.length > 0) {
+            if (!archErr && archivedSchedules && archivedSchedules.length > 0) {
               schedulesData = [...schedulesData, ...(archivedSchedules as DividendSchedule[])];
+            } else if (archErr) {
+              const { data: fallbackArch } = await supabase
+                .from('dividend_schedules')
+                .select('id, asset_id, dpu, xd_date, payment_date, is_projected')
+                .in('asset_id', archivedIds)
+                .lte('xd_date', todayKey);
+              if (fallbackArch && fallbackArch.length > 0) {
+                schedulesData = [...schedulesData, ...(fallbackArch as DividendSchedule[])];
+              }
             }
           } catch {
             // ignore
@@ -570,7 +581,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const annualInflowByAsset: Record<string, number> = {};
 
   // Upcoming Paydays Radar & Annual Dividend Tracking
-  let priorYearTotalNetDividend = 0;
+  const yoyInputs: AnnualYoYInput[] = [];
   const priorYearDetails: PriorYearDividendItem[] = [];
 
   const upcomingList: UpcomingSchedule[] = [];
@@ -591,40 +602,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
     const isCashAsset = parentAsset.asset_type === 'CASH';
     const isUS = isUSStock(parentAsset);
 
-    // Strict XD Cutoff:
-    // For CASH: include deposits made on or before the period cutoff date (<= schedule.xd_date)
-    // For STOCKS / FUNDS: strictly include lots acquired BEFORE the Ex-Dividend date (< schedule.xd_date)
-    const eligibleTxs = transactions.filter((t) => {
-      if (t.asset_id !== schedule.asset_id) return false;
-      return isCashAsset
-        ? t.transaction_date <= schedule.xd_date
-        : t.transaction_date < schedule.xd_date;
-    });
-    let eligibleShares = eligibleTxs.reduce(
-      (sum, t) => sum + (t.type === 'BUY' ? Number(t.shares) : -Number(t.shares)),
-      0
+    const { eligibleShares, effectiveTxs } = resolveScheduleEligiblePosition(
+      parentAsset,
+      schedule,
+      transactions
     );
-
-    // Fallback สำหรับเงินปันผล/ดอกเบี้ยที่ยืนยันว่าได้รับแล้ว (is_projected === false)
-    // ป้องกันยอดเงินปันผลที่ได้รับจริงหายไป หากผู้ใช้บันทึกวันที่ซื้อคาบเกี่ยวกับวัน XD
-    let effectiveTxs = eligibleTxs;
-    if (eligibleShares <= 0 && schedule.is_projected === false) {
-      const cutoff = schedule.payment_date || schedule.xd_date;
-      const fallbackTxs = transactions.filter((t) => {
-        if (t.asset_id !== schedule.asset_id) return false;
-        return t.transaction_date <= cutoff;
-      });
-      const fallbackShares = fallbackTxs.reduce(
-        (sum, t) => sum + (t.type === 'BUY' ? Number(t.shares) : -Number(t.shares)),
-        0
-      );
-      if (fallbackShares > 0) {
-        eligibleShares = fallbackShares;
-        effectiveTxs = fallbackTxs;
-      } else if (Number(parentAsset.net_shares) > 0) {
-        eligibleShares = Number(parentAsset.net_shares);
-      }
-    }
 
     if (eligibleShares <= 0) return;
 
@@ -644,52 +626,19 @@ export const Dashboard: React.FC<DashboardProps> = ({
       const divisor = freq === 'MONTHLY' ? 12 : freq === 'SEMI_ANNUAL' ? 2 : 1;
       const annualRatePct = dpu * divisor * 100;
 
-      let totalCashNet = 0;
-      let hasPartial = false;
-      let partialLabel = '';
+      const res = calculateCashScheduleInterest(
+        effectiveTxs,
+        annualRatePct,
+        taxRate,
+        schedule.xd_date,
+        freq,
+        eligibleShares
+      );
 
-      const hasWithdrawals = effectiveTxs.some((t) => t.type === 'SELL');
-      if (hasWithdrawals) {
-        // เมื่อมีการถอนเงินต้น ให้คิดดอกเบี้ยจากยอดเงินต้นคงเหลือสุทธิ (eligibleShares)
-        const firstDepDate = effectiveTxs.find((t) => t.type === 'BUY')?.transaction_date || schedule.xd_date;
-        const res = calculateScheduleCashPayout(
-          eligibleShares,
-          annualRatePct,
-          taxRate,
-          firstDepDate,
-          schedule.xd_date,
-          freq
-        );
-        totalCashNet = res.netInterest;
-        if (res.isPartialCycle) {
-          hasPartial = true;
-          partialLabel = res.daysLabel;
-        }
-      } else {
-        effectiveTxs.forEach((t) => {
-          if (t.type !== 'BUY') return;
-          const txAmount = Number(t.shares) || 0;
-          if (txAmount <= 0) return;
-          const res = calculateScheduleCashPayout(
-            txAmount,
-            annualRatePct,
-            taxRate,
-            t.transaction_date,
-            schedule.xd_date,
-            freq
-          );
-          totalCashNet += res.netInterest;
-          if (res.isPartialCycle) {
-            hasPartial = true;
-            partialLabel = res.daysLabel;
-          }
-        });
-      }
-
-      if (totalCashNet <= 0) return;
-      netDividend = totalCashNet;
-      isPartialCycle = hasPartial;
-      daysInfo = hasPartial ? partialLabel : t('dashboard.fullCycle');
+      if (res.netInterest <= 0) return;
+      netDividend = res.netInterest;
+      isPartialCycle = res.isPartialCycle;
+      daysInfo = res.isPartialCycle ? res.daysLabel : t('dashboard.fullCycle');
     } else {
       // Live Floating FX for foreign assets: convert native DPU to current THB
       // If payment has already been confirmed and has a locked received_fx_rate, use it!
@@ -729,9 +678,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
     const targetMonth = payoutDateObj.getMonth();
     const diffPay = Math.ceil((payoutDateObj.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
 
-    // 1. Prior Year Accumulation for Historical Comparison & Special Dividend Inspection
-    if (itemYear === currentYear - 1 || diffPay < -365) {
-      priorYearTotalNetDividend += netDividend;
+    // 1. Strictly Calendar Year YoY Accumulation (currentYear vs currentYear - 1 only)
+    if (itemYear === currentYear || itemYear === currentYear - 1) {
+      yoyInputs.push({ payoutYear: itemYear, netAmount: netDividend });
+    }
+    if (itemYear === currentYear - 1) {
       priorYearDetails.push({
         scheduleId: schedule.id,
         assetId: schedule.asset_id,
@@ -792,8 +743,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
     }
 
     // 3. Upcoming Payday Radar (Events in next 30 days)
-    // Check XD Event (if upcoming in next 30 days and not yet passed)
-    if (xdDateObj) {
+    // Check XD Event (only for STOCKS/FUNDS; CASH deposits have no Ex-Dividend cutoff date)
+    if (xdDateObj && !isCashAsset) {
       const diffXd = Math.ceil((xdDateObj.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
       if (diffXd >= 0 && diffXd <= 30) {
         upcomingList.push({
@@ -853,6 +804,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
   });
 
   upcomingList.sort((a, b) => a.diffDays - b.diffDays);
+
+  const yoyMetrics = calculateAnnualYoYMetrics(yoyInputs, currentYear);
+  const priorYearTotalNetDividend = yoyMetrics.priorYearTotal;
+  const currentCalendarYearNetDividend = yoyMetrics.currentYearTotal;
 
   // Dual Yield & Inflow Metrics (Using regular sustainable dividends for accurate Yield & YoC)
   const portfolioCurrentYield = totalMarketValue > 0 ? (projectedAnnualRegularNetDividend / totalMarketValue) * 100 : 0;
@@ -984,6 +939,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           inflowFilter={inflowFilter}
           isPrivateMode={isPrivateMode}
           onTogglePrivateMode={togglePrivateMode}
+          currentYearAnnualNetDividend={currentCalendarYearNetDividend}
           priorYearAnnualNetDividend={priorYearTotalNetDividend}
           onOpenAnnualComparison={() => setIsAnnualComparisonVisible(true)}
           formatMoney={formatMoney}
@@ -1601,7 +1557,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         visible={isAnnualComparisonVisible}
         onClose={() => setIsAnnualComparisonVisible(false)}
         currentYear={currentYear}
-        currentYearTotal={projectedAnnualNetDividend}
+        currentYearTotal={currentCalendarYearNetDividend}
         priorYearTotal={priorYearTotalNetDividend}
         priorYearItems={priorYearDetails}
         formatMoney={formatMoney}

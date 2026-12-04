@@ -18,7 +18,11 @@ import {
   getAssetSector,
   SectorDefinition,
 } from '../services/sectorService';
-import { THAI_SAVINGS_TAX_FREE_LIMIT, detectCashFrequency } from '../services/taxService';
+import {
+  calculatePortfolioCashTaxSummary,
+  getCashAnnualRatePercent,
+  PortfolioCashTaxSummary,
+} from '../services/taxService';
 import { usePrivacyMode } from '../services/privacyService';
 import { SheetFrame } from './ui/SheetFrame';
 import { Pill } from './ui/Pill';
@@ -93,60 +97,44 @@ export const CategoryBreakdownModal: React.FC<CategoryBreakdownModalProps> = ({
   const { language, t } = useTranslation();
   const [segmentGroups, setSegmentGroups] = useState<SegmentGroup[]>([]);
   const [selectedSegmentId, setSelectedSegmentId] = useState<string | null>(null);
+  const [portfolioTaxSummary, setPortfolioTaxSummary] = useState<(PortfolioCashTaxSummary & { accountCount: number }) | null>(null);
   const { isPrivate: isPrivateMode } = usePrivacyMode();
 
-  // Compute portfolio-level cash tax metrics if categoryType === 'CASH'
-  const portfolioTaxSummary = React.useMemo(() => {
-    if (categoryType !== 'CASH') return null;
+  useEffect(() => {
+    let mounted = true;
+    if (!visible || categoryType !== 'CASH') {
+      setPortfolioTaxSummary(null);
+      return;
+    }
 
-    const cashAssets = assets.filter((a) => a.asset_type === 'CASH');
-    let totalDeposit = 0;
-    let totalAnnualGrossInterest = 0;
-    let totalTaxAmount = 0;
+    const computeTaxSummary = async () => {
+      const cashAssets = assets.filter((a) => a.asset_type === 'CASH');
+      const items = await Promise.all(
+        cashAssets.map(async (asset) => {
+          const deposit = Number(asset.net_shares ?? asset.market_value) || 0;
+          const schedules = (dividendSchedules || []).filter((s) => s.asset_id === asset.id);
+          const interestRate = getCashAnnualRatePercent(schedules, 1.5);
+          const segmentId = await getAssetSector(asset.id, asset.symbol, 'CASH');
+          const taxRate =
+            asset.tax_rate !== undefined && asset.tax_rate !== null
+              ? Number(asset.tax_rate)
+              : segmentId === 'FixedDeposit'
+              ? 0.15
+              : 0;
+          return { depositAmount: deposit, interestRate, segmentId, taxRate };
+        })
+      );
 
-    cashAssets.forEach((asset) => {
-      const deposit = Number(asset.market_value) || 0;
-      totalDeposit += deposit;
-
-      // Find schedules for this cash asset to calculate actual annual interest
-      const schedules = (dividendSchedules || []).filter((s) => s.asset_id === asset.id);
-      let assetAnnualGross = 0;
-
-      if (schedules.length > 0) {
-        const freq = detectCashFrequency(schedules.map((s) => s.xd_date));
-        const divisor = freq === 'MONTHLY' ? 12 : freq === 'SEMI_ANNUAL' ? 2 : 1;
-        const validScheds = schedules.filter((s) => Number(s.dpu) > 0);
-        const latestDpu = validScheds.length > 0
-          ? Number(validScheds[validScheds.length - 1].dpu)
-          : (Number(asset.current_price) > 0 ? Number(asset.current_price) / divisor : 0.015 / divisor);
-        assetAnnualGross = (Number(asset.net_shares) || deposit) * latestDpu * divisor;
-      } else {
-        // Fallback default 1.5% or asset.current_price if no schedules found
-        const rate = Number(asset.current_price) > 0 ? Number(asset.current_price) : 0.015;
-        assetAnnualGross = deposit * rate;
-      }
-
-      totalAnnualGrossInterest += assetAnnualGross;
-      const taxRate = asset.tax_rate !== undefined && asset.tax_rate !== null ? Number(asset.tax_rate) : 0;
-      totalTaxAmount += assetAnnualGross * taxRate;
-    });
-
-    const isExceededLimit = totalAnnualGrossInterest > THAI_SAVINGS_TAX_FREE_LIMIT;
-    const quotaUsedPercent = (totalAnnualGrossInterest / THAI_SAVINGS_TAX_FREE_LIMIT) * 100;
-    const remainingQuota = Math.max(0, THAI_SAVINGS_TAX_FREE_LIMIT - totalAnnualGrossInterest);
-    const totalAnnualNetInterest = totalAnnualGrossInterest - (isExceededLimit ? totalAnnualGrossInterest * 0.15 : totalTaxAmount);
-
-    return {
-      totalDeposit,
-      totalAnnualGrossInterest,
-      totalTaxAmount: isExceededLimit ? totalAnnualGrossInterest * 0.15 : totalTaxAmount,
-      totalAnnualNetInterest,
-      isExceededLimit,
-      quotaUsedPercent,
-      remainingQuota,
-      accountCount: cashAssets.length,
+      if (!mounted) return;
+      const summary = calculatePortfolioCashTaxSummary(items);
+      setPortfolioTaxSummary({ ...summary, accountCount: cashAssets.length });
     };
-  }, [categoryType, assets, dividendSchedules]);
+
+    computeTaxSummary();
+    return () => {
+      mounted = false;
+    };
+  }, [visible, categoryType, assets, dividendSchedules]);
 
   useEffect(() => {
     if (!visible || !categoryType) return;
@@ -395,7 +383,7 @@ export const CategoryBreakdownModal: React.FC<CategoryBreakdownModalProps> = ({
                   <CalmText variant="mono" size={12} color={colors.ink}>
                     {isPrivateMode
                       ? '฿•••••• / ฿20,000'
-                      : `฿${portfolioTaxSummary.totalAnnualGrossInterest.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / ฿20,000`}
+                      : `฿${portfolioTaxSummary.savingsGrossInterest.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / ฿20,000`}
                   </CalmText>
                 </View>
                 <View style={styles.quotaTrack}>
@@ -420,8 +408,8 @@ export const CategoryBreakdownModal: React.FC<CategoryBreakdownModalProps> = ({
                       ? (isPrivateMode
                           ? t('categoryModal.quotaExceededMasked')
                           : t('categoryModal.quotaExceededDetail', {
-                              excess: (portfolioTaxSummary.totalAnnualGrossInterest - 20000).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-                              tax: portfolioTaxSummary.totalTaxAmount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+                              excess: (portfolioTaxSummary.savingsGrossInterest - 20000).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+                              tax: portfolioTaxSummary.totalAnnualTax.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
                             }))
                       : (isPrivateMode
                           ? t('categoryModal.quotaRemainingMasked')

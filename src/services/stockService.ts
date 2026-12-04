@@ -8,7 +8,7 @@ export interface StockSuggestion {
 }
 
 import { invokeStockProxy } from './proxyClient';
-import { getLocalDateString } from '../utils/dateUtils';
+import { getLocalDateString, parseLocalDateParts } from '../utils/dateUtils';
 import { registerSymbolCurrency } from './currencyService';
 import { translate } from '../i18n/core';
 
@@ -360,6 +360,11 @@ export interface DividendPayout {
   timestamp: number;
 }
 
+export interface ProjectedDividendSchedule {
+  xdDate: string;
+  dpu: number;
+}
+
 export interface DividendAnalysis {
   hasDividends: boolean;
   latestDpu: number;               // Latest dividend amount per share
@@ -368,7 +373,128 @@ export interface DividendAnalysis {
   frequencyLabel: string;          // Human-readable frequency label
   lastXdDate: string | null;       // Most recent XD date ('YYYY-MM-DD')
   projectedNextXdDates: string[];  // Next projected XD dates for the upcoming 12 months
+  projectedPayouts?: ProjectedDividendSchedule[]; // Cycle-matched XD dates and DPUs (for uneven payouts)
   rawHistory: DividendPayout[];
+}
+
+export function addMonthsSafeLocal(
+  baseYear: number,
+  baseMonth0: number,
+  origDay: number,
+  monthsToAdd: number
+): Date {
+  const totalMonth = baseMonth0 + monthsToAdd;
+  const nextYear = baseYear + Math.floor(totalMonth / 12);
+  const normMonth = ((totalMonth % 12) + 12) % 12;
+  const maxDays = new Date(nextYear, normMonth + 1, 0).getDate();
+  return new Date(nextYear, normMonth, Math.min(origDay, maxDays));
+}
+
+/**
+ * Computes annual projected DPU and forward 12M schedules from regular payout history,
+ * preserving seasonal uneven payouts (e.g., interim vs final) via same-month +12M rolling.
+ */
+export function buildCycleMatchedDividendProjection(
+  validRegular: DividendPayout[],
+  frequency: number,
+  intervalMonths: number,
+  referenceDate: Date = new Date()
+): {
+  latestDpu: number;
+  annualProjectedDpu: number;
+  projectedNextXdDates: string[];
+  projectedPayouts: ProjectedDividendSchedule[];
+} {
+  const latest = validRegular[validRegular.length - 1];
+  const latestDpu = Number(latest.amount.toFixed(4));
+  const trailingCycle = validRegular.slice(-frequency);
+  const spanDays =
+    trailingCycle.length > 1
+      ? (trailingCycle[trailingCycle.length - 1].timestamp - trailingCycle[0].timestamp) / 86400000
+      : 0;
+
+  const hasFullCycleRunRate =
+    frequency > 1 && trailingCycle.length === frequency && spanDays <= 490;
+  const annualProjectedDpu = hasFullCycleRunRate
+    ? Number(trailingCycle.reduce((sum, p) => sum + p.amount, 0).toFixed(4))
+    : Number((latestDpu * frequency).toFixed(4));
+
+  const todayMidnight = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate()
+  );
+
+  // Strategy 1: Same-Month +12M cycle-matched rolling when a full annual set of distinct cycles exists
+  if (frequency > 1 && trailingCycle.length === frequency && spanDays <= 355) {
+    const rolled: ProjectedDividendSchedule[] = [];
+    for (const p of trailingCycle) {
+      const parsed = parseLocalDateParts(p.date);
+      if (!parsed) continue;
+      const bY = parsed.getFullYear();
+      const bM = parsed.getMonth();
+      const bD = parsed.getDate();
+      let yearsToAdd = 1;
+      let nextDate = addMonthsSafeLocal(bY, bM, bD, yearsToAdd * 12);
+      let guard = 0;
+      while (nextDate.getTime() <= todayMidnight.getTime() && guard < 20) {
+        guard++;
+        yearsToAdd++;
+        nextDate = addMonthsSafeLocal(bY, bM, bD, yearsToAdd * 12);
+      }
+      rolled.push({
+        xdDate: getLocalDateString(nextDate),
+        dpu: Number(p.amount.toFixed(4)),
+      });
+    }
+    rolled.sort((a, b) => a.xdDate.localeCompare(b.xdDate));
+    const uniqueDates = new Set(rolled.map((r) => r.xdDate));
+    if (uniqueDates.size === frequency) {
+      return {
+        latestDpu,
+        annualProjectedDpu,
+        projectedNextXdDates: rolled.map((r) => r.xdDate),
+        projectedPayouts: rolled,
+      };
+    }
+  }
+
+  // Strategy 2: Overflow-safe fixed-interval stepping from lastXdDate
+  const lastXdObj = parseLocalDateParts(latest.date) || new Date(latest.timestamp);
+  const baseYear = lastXdObj.getFullYear();
+  const baseMonth0 = lastXdObj.getMonth();
+  const origDay = lastXdObj.getDate();
+
+  let stepOffset = 0;
+  let cursor = new Date(baseYear, baseMonth0, origDay);
+  let guard = 0;
+  while (cursor.getTime() <= todayMidnight.getTime() && guard < 240) {
+    guard++;
+    stepOffset += intervalMonths;
+    cursor = addMonthsSafeLocal(baseYear, baseMonth0, origDay, stepOffset);
+  }
+
+  const maxCycles = Math.min(frequency, 12);
+  const projectedPayouts: ProjectedDividendSchedule[] = [];
+  for (let i = 0; i < maxCycles; i++) {
+    const cycleDate = addMonthsSafeLocal(
+      baseYear,
+      baseMonth0,
+      origDay,
+      stepOffset + i * intervalMonths
+    );
+    projectedPayouts.push({
+      xdDate: getLocalDateString(cycleDate),
+      dpu: latestDpu,
+    });
+  }
+
+  return {
+    latestDpu,
+    annualProjectedDpu,
+    projectedNextXdDates: projectedPayouts.map((p) => p.xdDate),
+    projectedPayouts,
+  };
 }
 
 /**
@@ -479,132 +605,137 @@ export async function fetchDividendAnalysis(
     return emptyResult;
   }
 
-  const lastXdDate = payouts[0].date;
   const isThai = targetSymbol.endsWith('.BK') || preferredCurrency === 'THB';
+  return analyzeStockDividendHistory(payouts, isThai, new Date(), payouts);
+}
 
-  // Chronological ascending order
-  const chrono = [...payouts].sort((a, b) => a.timestamp - b.timestamp);
-
-  // Calculate median amount to identify outlier/special payouts
-  const amounts = chrono.map((p) => p.amount).sort((a, b) => a - b);
-  const medianAmount = amounts[Math.floor(amounts.length / 2)];
-
-  // Detect special dividends (off-cycle or massive outlier amount)
-  const regularPayouts: DividendPayout[] = [];
-  for (let i = 0; i < chrono.length; i++) {
-    const cur = chrono[i];
-    const prev = i > 0 ? chrono[i - 1] : null;
-    const next = i < chrono.length - 1 ? chrono[i + 1] : null;
-
-    const dayDistPrev = prev ? (cur.timestamp - prev.timestamp) / 86400000 : 999;
-    const dayDistNext = next ? (next.timestamp - cur.timestamp) / 86400000 : 999;
-
-    const isOffCycle = dayDistPrev < 40 || dayDistNext < 40;
-    const isOutlierAmount = chrono.length >= 4 && cur.amount >= medianAmount * 2.2;
-
-    if (isOffCycle || isOutlierAmount) {
-      // Considered special/one-off dividend
-    } else {
-      regularPayouts.push(cur);
-    }
-  }
-
-  const validRegular = regularPayouts.length >= 2 ? regularPayouts : chrono;
-  const latestDpu = Number(validRegular[validRegular.length - 1].amount.toFixed(4));
-
-  // Calculate month gaps between consecutive regular payouts
+/**
+ * Resolves payout frequency and interval months from consecutive month-gap distributions,
+ * distinguishing uneven Thai semi-annual payouts (e.g. Apr/Aug 4+8mo gaps) from true quarterly cycles.
+ */
+export function resolveCadenceFromGaps(
+  gapSample: DividendPayout[],
+  countInYear: number = 1,
+  isThai: boolean = true
+): { frequency: number; intervalMonths: number; frequencyLabel: string } {
   const gapsInMonths: number[] = [];
-  for (let i = 1; i < validRegular.length; i++) {
-    const d1 = new Date(validRegular[i - 1].timestamp);
-    const d2 = new Date(validRegular[i].timestamp);
+  for (let i = 1; i < gapSample.length; i++) {
+    const d1 = parseLocalDateParts(gapSample[i - 1].date) || new Date(gapSample[i - 1].timestamp);
+    const d2 = parseLocalDateParts(gapSample[i].date) || new Date(gapSample[i].timestamp);
     const mDiff = (d2.getFullYear() - d1.getFullYear()) * 12 + (d2.getMonth() - d1.getMonth());
     if (mDiff > 0) gapsInMonths.push(mDiff);
   }
 
-  // Count in trailing 13 months
-  const oneYearAgo = payouts[0].timestamp - 395 * 86400000;
-  const recentPayouts = validRegular.filter((p) => p.timestamp >= oneYearAgo);
-  const countInYear = recentPayouts.length;
-
-  let frequency = 4;
-  let frequencyLabel = translate('services.freqQuarterly');
-  let intervalMonths = 3;
-
   if (gapsInMonths.length >= 1) {
-    gapsInMonths.sort((a, b) => a - b);
-    const medianGap = gapsInMonths[Math.floor(gapsInMonths.length / 2)];
+    const sorted = [...gapsInMonths].sort((a, b) => a - b);
+    const medianGap = sorted[Math.floor(sorted.length / 2)];
+    const avgGap = sorted.reduce((s, g) => s + g, 0) / sorted.length;
+
     if (medianGap <= 1.5) {
-      frequency = 12;
-      frequencyLabel = translate('services.freqMonthly');
-      intervalMonths = 1;
-    } else if (medianGap <= 4.5) {
-      frequency = 4;
-      frequencyLabel = translate('services.freqQuarterly');
-      intervalMonths = 3;
-    } else if (medianGap <= 8) {
-      frequency = 2;
-      frequencyLabel = translate('services.freqSemiAnnual');
-      intervalMonths = 6;
-    } else {
-      frequency = 1;
-      frequencyLabel = translate('services.freqAnnual');
-      intervalMonths = 12;
+      return { frequency: 12, intervalMonths: 1, frequencyLabel: translate('services.freqMonthly') };
     }
-  } else if (countInYear >= 10) {
-    frequency = 12;
-    frequencyLabel = translate('services.freqMonthly');
-    intervalMonths = 1;
-  } else if (countInYear >= 3 && countInYear <= 5) {
-    frequency = 4;
-    frequencyLabel = translate('services.freqQuarterly');
-    intervalMonths = 3;
-  } else if (countInYear === 2) {
-    frequency = 2;
-    frequencyLabel = translate('services.freqSemiAnnual');
-    intervalMonths = 6;
-  } else {
-    // Only 1 payout or sparse history
-    frequency = 1;
-    frequencyLabel = isThai ? translate('services.freqAnnual') : translate('services.freqAnnualEst');
-    intervalMonths = 12;
+    if (medianGap <= 3.5 || (medianGap <= 4.5 && avgGap <= 4.2)) {
+      return { frequency: 4, intervalMonths: 3, frequencyLabel: translate('services.freqQuarterly') };
+    }
+    if (medianGap <= 8.5) {
+      return { frequency: 2, intervalMonths: 6, frequencyLabel: translate('services.freqSemiAnnual') };
+    }
+    return { frequency: 1, intervalMonths: 12, frequencyLabel: translate('services.freqAnnual') };
   }
 
-  const annualProjectedDpu = Number((latestDpu * frequency).toFixed(4));
+  if (countInYear >= 10) {
+    return { frequency: 12, intervalMonths: 1, frequencyLabel: translate('services.freqMonthly') };
+  }
+  if (countInYear >= 3 && countInYear <= 5) {
+    return { frequency: 4, intervalMonths: 3, frequencyLabel: translate('services.freqQuarterly') };
+  }
+  if (countInYear === 2) {
+    return { frequency: 2, intervalMonths: 6, frequencyLabel: translate('services.freqSemiAnnual') };
+  }
+  return {
+    frequency: 1,
+    intervalMonths: 12,
+    frequencyLabel: isThai ? translate('services.freqAnnual') : translate('services.freqAnnualEst'),
+  };
+}
 
-  // Project next upcoming XD dates for the next 12 months
-  const projectedNextXdDates: string[] = [];
-  const now = new Date();
-  let cursor = new Date(lastXdDate);
-
-  // Advance cursor until it represents the next upcoming date after today
-  while (cursor.getTime() <= now.getTime()) {
-    cursor.setMonth(cursor.getMonth() + intervalMonths);
+/**
+ * Analyzes dividend payout history for frequency, trailing-12M run-rate,
+ * and cycle-matched forward schedules (exported for unit testing).
+ */
+export function analyzeStockDividendHistory(
+  rawPayouts: DividendPayout[],
+  isThai: boolean = false,
+  referenceDate: Date = new Date(),
+  rawHistoryDesc?: DividendPayout[],
+  explicitLastXdDate?: string
+): DividendAnalysis {
+  if (!rawPayouts || rawPayouts.length === 0) {
+    return {
+      hasDividends: false,
+      latestDpu: 0,
+      annualProjectedDpu: 0,
+      frequency: 0,
+      frequencyLabel: translate('services.freqNoHistory'),
+      lastXdDate: null,
+      projectedNextXdDates: [],
+      projectedPayouts: [],
+      rawHistory: [],
+    };
   }
 
-  // Collect schedule dates for the next 12 months (up to 12 cycles for monthly dividend payers)
-  const maxCycles = Math.min(frequency, 12);
-  const origDay = new Date(lastXdDate).getDate();
+  const allChrono = [...rawPayouts].sort((a, b) => a.timestamp - b.timestamp);
+  const lastXdDate = explicitLastXdDate || allChrono[allChrono.length - 1].date;
 
-  for (let i = 0; i < maxCycles; i++) {
-    projectedNextXdDates.push(getLocalDateString(cursor));
+  // Exclude magnitude outliers (>= 2.2x median) and redundant bursts (< 20 days apart without breaking monthly payers)
+  const amounts = allChrono.map((p) => p.amount).sort((a, b) => a - b);
+  const medianAmount = amounts[Math.floor(amounts.length / 2)];
+  const nonOutliers =
+    allChrono.length >= 4
+      ? allChrono.filter((p) => p.amount < medianAmount * 2.2)
+      : allChrono;
+  const outlierSafe = nonOutliers.length >= 2 ? nonOutliers : allChrono;
 
-    // Safely advance month avoiding 31st day overflow (e.g. Jan 31 -> Feb 28)
-    const nextTotalMonth = cursor.getMonth() + intervalMonths;
-    const nextYear = cursor.getFullYear() + Math.floor(nextTotalMonth / 12);
-    const normalizedMonth = ((nextTotalMonth % 12) + 12) % 12;
-    const maxDaysInNextMonth = new Date(nextYear, normalizedMonth + 1, 0).getDate();
-    const safeDay = Math.min(origDay, maxDaysInNextMonth);
-    cursor = new Date(nextYear, normalizedMonth, safeDay);
+  const regularPayouts: DividendPayout[] = [];
+  for (const cur of outlierSafe) {
+    const lastKept = regularPayouts[regularPayouts.length - 1];
+    if (!lastKept || (cur.timestamp - lastKept.timestamp) / 86400000 >= 20) {
+      regularPayouts.push(cur);
+    }
   }
+
+  const chrono = regularPayouts.length >= 2 ? regularPayouts : allChrono;
+
+  // Focus on trailing 3 years from latest payout so ancient cadence changes do not skew frequency
+  const threeYearsAgoTs = chrono[chrono.length - 1].timestamp - 3 * 366 * 86400000;
+  const recentCandidates = chrono.filter((p) => p.timestamp >= threeYearsAgoTs);
+  const gapSample = recentCandidates.length >= 2 ? recentCandidates : chrono;
+
+  // Count in trailing 13 months
+  const oneYearAgo = chrono[chrono.length - 1].timestamp - 395 * 86400000;
+  const recentPayouts = chrono.filter((p) => p.timestamp >= oneYearAgo);
+  const { frequency, intervalMonths, frequencyLabel } = resolveCadenceFromGaps(
+    gapSample,
+    recentPayouts.length,
+    isThai
+  );
+
+  const projection = buildCycleMatchedDividendProjection(
+    chrono,
+    frequency,
+    intervalMonths,
+    referenceDate
+  );
 
   return {
     hasDividends: true,
-    latestDpu,
-    annualProjectedDpu,
+    latestDpu: projection.latestDpu,
+    annualProjectedDpu: projection.annualProjectedDpu,
     frequency,
     frequencyLabel,
     lastXdDate,
-    projectedNextXdDates,
-    rawHistory: payouts,
+    projectedNextXdDates: projection.projectedNextXdDates,
+    projectedPayouts: projection.projectedPayouts,
+    rawHistory: rawHistoryDesc || [...chrono].sort((a, b) => b.timestamp - a.timestamp),
   };
 }

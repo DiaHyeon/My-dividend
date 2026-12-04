@@ -20,7 +20,12 @@ import { scheduleXdReminder } from '../services/notificationService';
 import { searchStocks, fetchStockPrice, fetchExchangeRate, fetchDividendAnalysis, StockSuggestion, DividendAnalysis } from '../services/stockService';
 import { searchThaiFunds, fetchFundNav, fetchFundDividendAnalysis, FundSuggestion, POPULAR_THAI_FUNDS, fetchFundCategory, detectFundClass, syncFundsCatalogIfNeeded } from '../services/fundService';
 import { getSectorsForType, detectSector, setAssetSector, getSectorDefinition } from '../services/sectorService';
-import { evaluateCashTax, calculateAnnualGrossInterest } from '../services/taxService';
+import {
+  evaluateCashTax,
+  calculateAnnualGrossInterest,
+  buildCashScheduleRows,
+  fetchExistingPortfolioSavingsInterest,
+} from '../services/taxService';
 import { setAssetCurrency, saveTransactionCurrencyMeta } from '../services/currencyService';
 import { ensureAuthenticated } from '../services/authService';
 import { CashAssetForm } from './CashAssetForm';
@@ -82,6 +87,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
   const [interestRate, setInterestRate] = useState<string>('1.5');
   const [interestFrequency, setInterestFrequency] = useState<'MONTHLY' | 'SEMI_ANNUAL' | 'ANNUAL'>('MONTHLY');
   const [isAutoCashTax, setIsAutoCashTax] = useState(true);
+  const [existingSavingsInterest, setExistingSavingsInterest] = useState<number>(0);
   const [depositDate, setDepositDate] = useState<string>(() => getLocalDateString());
   const [purchaseDate, setPurchaseDate] = useState<string>(() => getLocalDateString());
   const [isCalendarVisible, setIsCalendarVisible] = useState(false);
@@ -137,15 +143,28 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
     };
   }, [symbol, assetType]);
 
+  // Load existing portfolio savings interest when in CASH mode for 20k THB tax quota evaluation
+  React.useEffect(() => {
+    let mounted = true;
+    if (isVisible && assetType === 'CASH') {
+      fetchExistingPortfolioSavingsInterest(existingHolding?.id).then((total) => {
+        if (mounted) setExistingSavingsInterest(total);
+      });
+    }
+    return () => {
+      mounted = false;
+    };
+  }, [isVisible, assetType, existingHolding?.id]);
+
   // Auto-calculate tax rate for CASH when deposit amount, interest rate or segment changes
   React.useEffect(() => {
     if (assetType === 'CASH' && isAutoCashTax) {
       const dep = parseFloat(depositAmount) || 0;
       const rate = parseFloat(interestRate) || 0;
-      const evalResult = evaluateCashTax(dep, rate, selectedSector);
+      const evalResult = evaluateCashTax(dep, rate, selectedSector, existingSavingsInterest);
       setTaxRatePercent(evalResult.suggestedTaxRatePercent.toString());
     }
-  }, [assetType, depositAmount, interestRate, selectedSector, isAutoCashTax]);
+  }, [assetType, depositAmount, interestRate, selectedSector, isAutoCashTax, existingSavingsInterest]);
 
   const handleOpen = () => {
     setInternalVisible(true);
@@ -224,7 +243,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
       setInterestRate('1.5');
       setInterestFrequency('MONTHLY');
       setDepositDate(getLocalDateString());
-      const evalResult = evaluateCashTax(0, 1.5, 'DigitalSavings');
+      const evalResult = evaluateCashTax(0, 1.5, 'DigitalSavings', existingSavingsInterest);
       setTaxRatePercent(evalResult.suggestedTaxRatePercent.toString());
     } else if (newType === 'FUNDS') {
       setCurrency('THB');
@@ -260,8 +279,13 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
       dividendAnalysis?.frequency ||
       dividendAnalysis?.projectedNextXdDates?.length ||
       1;
+    const isCustomDpuOverride =
+      !dividendAnalysis?.hasDividends ||
+      Math.abs(parsedD - dividendAnalysis.latestDpu) > 0.0001;
     const annualDpu =
-      dividendAnalysis?.annualProjectedDpu || parsedD * freq;
+      !isCustomDpuOverride && dividendAnalysis?.annualProjectedDpu
+        ? dividendAnalysis.annualProjectedDpu
+        : parsedD * freq;
     const grossAnnual = parsedS * annualDpu;
     const netAnnual = grossAnnual * taxFactor;
 
@@ -274,24 +298,37 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
 
     let remainingRounds = 0;
     let remainingDates: string[] = [];
+    let grossRemaining = 0;
 
     if (
+      !isCustomDpuOverride &&
+      dividendAnalysis?.projectedPayouts &&
+      dividendAnalysis.projectedPayouts.length > 0
+    ) {
+      const matchingPayouts = dividendAnalysis.projectedPayouts.filter(
+        (p) => p.xdDate > effectiveDate && p.xdDate.startsWith(purchaseYear)
+      );
+      remainingDates = matchingPayouts.map((p) => p.xdDate);
+      remainingRounds = matchingPayouts.length;
+      grossRemaining = matchingPayouts.reduce((sum, p) => sum + parsedS * p.dpu, 0);
+    } else if (
       dividendAnalysis?.hasDividends &&
       dividendAnalysis.projectedNextXdDates?.length > 0
     ) {
-      // Check which projected XD dates are on or after purchase date in the purchase year
+      // Strict XD Cutoff: include only projected XD dates strictly after purchase date (transaction_date < xd_date)
       remainingDates = dividendAnalysis.projectedNextXdDates.filter(
-        (d) => d >= effectiveDate && d.startsWith(purchaseYear)
+        (d) => d > effectiveDate && d.startsWith(purchaseYear)
       );
       remainingRounds = remainingDates.length;
+      grossRemaining = remainingRounds * grossPerCycle;
     } else if (xdDate) {
       // Single schedule
-      const isEligible = xdDate >= effectiveDate && xdDate.startsWith(purchaseYear);
+      const isEligible = xdDate > effectiveDate && xdDate.startsWith(purchaseYear);
       remainingRounds = isEligible ? 1 : 0;
       if (isEligible) remainingDates = [xdDate];
+      grossRemaining = remainingRounds * grossPerCycle;
     }
 
-    const grossRemaining = remainingRounds * grossPerCycle;
     const netRemaining = grossRemaining * taxFactor;
 
     return {
@@ -627,45 +664,10 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
               .eq('is_projected', true);
           }
 
-          const currentYear = new Date().getFullYear();
-          const schedules: any[] = [];
-          const annualDpu = parsedRate / 100;
-
-          if (interestFrequency === 'MONTHLY') {
-            for (let m = 0; m < 12; m++) {
-              const d = new Date(currentYear, m, 28);
-              schedules.push({
-                asset_id: asset.id,
-                dpu: Number((annualDpu / 12).toFixed(6)),
-                xd_date: getLocalDateString(d),
-                is_projected: true,
-              });
-            }
-          } else if (interestFrequency === 'SEMI_ANNUAL') {
-            schedules.push(
-              {
-                asset_id: asset.id,
-                dpu: Number((annualDpu / 2).toFixed(6)),
-                xd_date: `${currentYear}-06-30`,
-                is_projected: true,
-              },
-              {
-                asset_id: asset.id,
-                dpu: Number((annualDpu / 2).toFixed(6)),
-                xd_date: `${currentYear}-12-31`,
-                is_projected: true,
-              }
-            );
-          } else {
-            schedules.push({
-              asset_id: asset.id,
-              dpu: Number(annualDpu.toFixed(6)),
-              xd_date: `${currentYear}-12-31`,
-              is_projected: true,
-            });
+          const schedules = buildCashScheduleRows(asset.id, parsedRate, interestFrequency, todayDate);
+          if (schedules.length > 0) {
+            await supabase.from('dividend_schedules').insert(schedules);
           }
-
-          await supabase.from('dividend_schedules').insert(schedules);
         }
 
         // Save sector & currency
@@ -844,20 +846,43 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
 
         const hasExisting = existingScheds && existingScheds.length > 0;
 
+        const hasCycleMatchedPayouts = !!(
+          dividendAnalysis?.hasDividends &&
+          dividendAnalysis.projectedPayouts &&
+          dividendAnalysis.projectedPayouts.length > 1 &&
+          Math.abs(parsedDpu - dividendAnalysis.latestDpu) <= 0.0001
+        );
+
         if (isExisting && hasExisting) {
           // Asset already has schedules. Do NOT duplicate schedules on DCA accumulation!
-          // Only sync projected DPU if user updated the value
-          await supabase
-            .from('dividend_schedules')
-            .update({ dpu: Number(parsedDpu.toFixed(4)) })
-            .eq('asset_id', asset.id)
-            .eq('is_projected', true);
+          // Preserve uneven seasonal schedules unless user explicitly overrode expectedDpu
+          if (!hasCycleMatchedPayouts) {
+            await supabase
+              .from('dividend_schedules')
+              .update({ dpu: Number(parsedDpu.toFixed(6)) })
+              .eq('asset_id', asset.id)
+              .eq('is_projected', true);
+          }
         } else {
-          if (dividendAnalysis?.hasDividends && dividendAnalysis.projectedNextXdDates.length > 1) {
+          if (hasCycleMatchedPayouts) {
+            const schedules = dividendAnalysis!.projectedPayouts!.map((p) => ({
+              asset_id: asset.id,
+              dpu: Number(p.dpu.toFixed(6)),
+              xd_date: p.xdDate,
+              is_projected: true,
+            }));
+
+            const { error: divError } = await supabase.from('dividend_schedules').insert(schedules);
+            if (divError) {
+              console.warn('Dividend schedule multi-insert notice:', divError.message);
+            } else {
+              await scheduleXdReminder(trimmedSymbol, schedules[0].xd_date);
+            }
+          } else if (dividendAnalysis?.hasDividends && dividendAnalysis.projectedNextXdDates.length > 1) {
             // Multi-cycle projected schedule (quarterly / semi-annual)
             const schedules = dividendAnalysis.projectedNextXdDates.map((dateStr) => ({
               asset_id: asset.id,
-              dpu: Number(parsedDpu.toFixed(4)),
+              dpu: Number(parsedDpu.toFixed(6)),
               xd_date: dateStr,
               is_projected: true,
             }));
@@ -1041,12 +1066,13 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                     if (nextAuto) {
                       const dep = parseFloat(depositAmount) || 0;
                       const rate = parseFloat(interestRate) || 0;
-                      const evalResult = evaluateCashTax(dep, rate, selectedSector);
+                      const evalResult = evaluateCashTax(dep, rate, selectedSector, existingSavingsInterest);
                       setTaxRatePercent(evalResult.suggestedTaxRatePercent.toString());
                     }
                   }}
                   depositDate={depositDate}
                   onChangeDepositDate={setDepositDate}
+                  existingPortfolioInterest={existingSavingsInterest}
                 />
               ) : (
                 /* IF STOCKS OR FUNDS: SHOW STOCKS/FUNDS FORM */

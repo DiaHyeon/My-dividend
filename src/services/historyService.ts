@@ -34,7 +34,8 @@ function getTodayDateKey(): string {
  */
 export async function fetch7DayPriceHistory(
   item: AssetSummary,
-  forceRefresh: boolean = false
+  forceRefresh: boolean = false,
+  cashInterestRatePercent?: number
 ): Promise<HistoryResult> {
   const symbol = (item.symbol || '').trim().toUpperCase();
   const currentPrice = Number(item.current_price) || 0;
@@ -43,7 +44,12 @@ export async function fetch7DayPriceHistory(
 
   // 1. กรณีเงินฝาก (CASH): คำนวณดอกเบี้ยสะสมรายวันย้อนหลัง 7 วัน (0 API Calls เสมอ)
   if (assetType === 'CASH') {
-    const annualRate = currentPrice; // เช่น 0.0222 (2.22%)
+    const annualRate =
+      cashInterestRatePercent !== undefined && cashInterestRatePercent > 0
+        ? cashInterestRatePercent / 100
+        : currentPrice > 0 && currentPrice < 0.5
+        ? currentPrice
+        : 0.015;
     const dailyRate = annualRate / 365;
     const base = 100;
     const points: number[] = [];

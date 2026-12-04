@@ -32,6 +32,7 @@ import { getLocalDateString } from '../utils/dateUtils';
 import { ensureAuthenticated } from '../services/authService';
 import { syncDailyPricesIfNeeded } from '../services/priceSyncService';
 import { calculatePortfolioReturns } from '../services/returnService';
+import { getCashAnnualRatePercent } from '../services/taxService';
 import { getCachedPortfolio, savePortfolioCache, notifyOffline } from '../services/portfolioCacheService';
 import { portfolioEvents } from '../services/eventService';
 import { colors, fonts } from '../theme/tokens';
@@ -651,6 +652,13 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
             ) : (
               filteredHoldings.map((item) => {
                 const itemMetrics = returnMetrics.assetMetrics[item.id];
+                const cashInterestRatePercent =
+                  item.asset_type === 'CASH'
+                    ? getCashAnnualRatePercent(
+                        dividendSchedules.filter((s) => s.asset_id === item.id),
+                        1.5
+                      )
+                    : undefined;
                 return (
                   <AssetSparklineCard
                     key={item.id}
@@ -660,6 +668,7 @@ export const AssetsScreen: React.FC<AssetsScreenProps> = ({
                     cumulativeDividends={itemMetrics?.cumulativeDividends}
                     totalReturn={itemMetrics?.totalReturn}
                     totalReturnPercent={itemMetrics?.totalReturnPercent}
+                    cashInterestRatePercent={cashInterestRatePercent}
                     onPressEdit={(selected) => {
                       setSelectedAssetForEdit(selected);
                       setIsEditModalVisible(true);
