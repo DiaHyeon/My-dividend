@@ -16,8 +16,8 @@
       "versionCode": 9,
       "allowBackup": false,
       "adaptiveIcon": {
-        "foregroundImage": "./assets/icon.png",
-        "backgroundColor": "#131E30"
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundColor": "#EAF3EE"
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
@@ -31,12 +31,12 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#131E30",
+          "backgroundColor": "#EAF3EE",
           "image": "./assets/splash-icon.png",
           "resizeMode": "contain",
           "dark": {
             "image": "./assets/splash-icon.png",
-            "backgroundColor": "#131E30"
+            "backgroundColor": "#EAF3EE"
           },
           "imageWidth": 200
         }
