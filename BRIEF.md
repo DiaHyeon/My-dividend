@@ -603,9 +603,9 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 ### 5.1 Resolving Expo Go Android Runtime Crashes
 - **Root Cause**:
   1. `expo-notifications` invokes `warnOfExpoGoPushUsage` which throws an uncaught error in Android Expo Go (Expo SDK 53+ removed remote push from Expo Go).
-  2. `TopicSubscriptionModule.android.js` calls `requireNativeModule('ExpoTopicSubscriptionModule')` which is absent in Expo Go Android binaries.
+  2. In older SDKs (< 58), `TopicSubscriptionModule.android.js` called `requireNativeModule('ExpoTopicSubscriptionModule')` which was absent in Expo Go Android binaries (in `expo-notifications` SDK 58+, it uses `requireOptionalNativeModule` natively).
 - **Integrated Solution & Environment Isolation**:
-  - `scripts/patch-expo-notifications.js` automatically patches `warnOfExpoGoPushUsage` to `console.warn` and injects a fallback dummy for `TopicSubscriptionModule`.
+  - `scripts/patch-expo-notifications.js` automatically patches `warnOfExpoGoPushUsage` to `console.warn` and injects a fallback dummy for `TopicSubscriptionModule` when needed.
   - Configured as `"postinstall": "node ./scripts/patch-expo-notifications.js"` in `package.json`.
   - `notificationService.ts` dynamically evaluates `isRunningInExpoGo` via `expo-constants`:
     - **In Expo Go**: Safely bypasses native Android notification channel creation and notification scheduling, logging schedules in `AsyncStorage` registry to guarantee zero-crash execution during development.
@@ -771,6 +771,19 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 - **Full-Bleed Seamless Splash Screen (`app.json`, `assets/splash-icon.png`)**: Pre-processed `assets/splash-icon.png` perimeter to eliminate white squircle corner artifacts with pure `#131E30` dark fill, paired with unified `backgroundColor: "#131E30"` in `app.json` (`expo-splash-screen` plugin) for a 100% borderless launch experience.
 - **Git Hygiene for Design Materials (`.gitignore`)**: Added `calm-bundle/`, `docs/calm/`, and `*.html` to `.gitignore` and untracked them from repository history, ensuring external HTML prototypes and planning bundles remain strictly local and are never committed or pushed to GitHub.
 
+### 5.28 Bilingual Support (`th` / `en`) & Expo SDK 58 Upgrade
+- **Lightweight Zero-Dependency i18n Engine (`src/i18n/`)**:
+  - `src/i18n/th.ts` & `src/i18n/en.ts`: Type-checked Thai and English dictionaries (`TranslationDictionary`, 764 matching keys across all screens, modals, charts, alerts, notifications, and services).
+  - `src/i18n/core.ts`: Pure TypeScript translation store (`@my_dividend_language` in AsyncStorage, defaulting to `'th'`) compatible with both React Native UI and Node test runners, handling Gregorian (AD) vs Buddhist Era (BE) date formatting (`formatDisplayDate`, `formatCalendarMonthYear`) and localized payout frequency labels (`localizeFrequencyLabel`).
+  - `src/i18n/index.tsx`: React `LanguageProvider` (wrapping `App.tsx`) and `useTranslation()` hook for instant cross-screen language switching without restarting.
+- **Language Switcher UX & Responsive Layout Refinements**:
+  - **Auth (`AuthScreen.tsx`)**: Added a compact top-right `[ TH | EN ]` pill switcher.
+  - **Overview (`Dashboard.tsx`)**: Replaced the header door icon with a Settings button (`settings-outline`) opening a Calm Mint `SheetFrame` containing Language Selection (`ไทย (TH)` / `English (EN)`) and Sign Out (`colors.lossOnLight`).
+  - **Holdings Header (`AssetsScreen.tsx`)**: Adjusted English display title (`size={24}`, `numberOfLines={2}`, `adjustsFontSizeToFit`), compact header pills (`38px`), and single-line segmented tab labels (`Holdings (N)` / `History (N)`) to prevent horizontal text overflow in English mode.
+- **Expo SDK 58 Upgrade (`package.json`, `app.json`)**:
+  - Upgraded to `expo@^58.0.0` (`58.0.26`), `react@19.3.0`, `react-native@0.88.1`, and 16 SDK 58-aligned dependencies (`expo-notifications@~58.1.9`, `expo-splash-screen@~58.0.14`, `expo-status-bar@~58.0.5`, `react-native-svg@15.16.0`, etc.).
+  - Removed deprecated top-level `splash` and `android.splash` fields from `app.json` to comply with Expo SDK 58 config schema (preserving `#131E30` splash via `expo-splash-screen` plugin) and updated `Modal.onRequestClose` in `AddAssetModal.tsx` to return `void` for React 19.3 / RN 0.88 strict types (verified with `expo-doctor` `20/20`, `tsc --noEmit` `0` errors, and `npm test` `83/83` passing).
+
 ---
 
 ## 6. Project File Structure
@@ -784,11 +797,12 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
   - `lib/supabase.ts`: Supabase Client initialization with AsyncStorage persistence
   - `theme/tokens.ts`: Single source of truth for Calm Mint design tokens (colors, typography, radii, borders, shadows, inputStyle)
   - `theme/useCalmFonts.ts`: Font loading hook ensuring all Google Fonts are fully initialized before screen rendering
+  - `i18n/`: Bilingual localization engine (`th.ts`, `en.ts`, `core.ts`, `index.tsx`) supporting Thai (`th`) and English (`en`) across UI, dates, notifications, and services
   - `components/ui/`: Reusable Calm Mint UI Kit components (`Card`, `Pill`, `CapsuleButton`, `HardShadow`, `DashedDivider`, `SheetFrame`, `CalmText`, `trend`)
-  - `screens/Dashboard.tsx`: Overview Dashboard in Calm Mint theme with net worth hero card, category summary cards, payday radar, SVG 12-month annual cashflow bar chart with month popout bottom sheet, and passive income goal card
+  - `screens/Dashboard.tsx`: Overview Dashboard in Calm Mint theme with net worth hero card, settings sheet (language switcher + sign-out), category summary cards, payday radar, SVG 12-month annual cashflow bar chart with month popout bottom sheet, and passive income goal card
   - `screens/Portfolio.tsx`: Portfolio view in Calm Mint theme with asset allocation donut chart, sector breakdown, top 3 holdings cards, and cumulative performance benchmark comparison
-  - `screens/AssetsScreen.tsx`: Holdings and transaction history management screen in Calm Mint theme with search, sorting, sparkline cards, and single-row minimal dropdown filters
-  - `screens/AuthScreen.tsx`: Authentication screen in Calm Mint theme with sign in, sign up, 2-second in-app bilingual verification notice, and password reset
+  - `screens/AssetsScreen.tsx`: Holdings and transaction history management screen in Calm Mint theme with responsive header, search, sorting, sparkline cards, and single-row minimal dropdown filters
+  - `screens/AuthScreen.tsx`: Authentication screen in Calm Mint theme with top-right `[ TH | EN ]` language toggle, sign in, sign up, 2-second in-app bilingual verification notice, and password reset
   - `components/AddAssetModal.tsx`: Bottom sheet modal in Calm Mint theme for adding assets, stock lookup autocomplete, USD/THB currency toggle, and live DCA detection
   - `components/EditAssetModal.tsx`: Bottom sheet modal in Calm Mint theme for editing asset parameters, soft deletion, and stock split handling, with strict multi-DCA transaction locking and 1-tap navigation to individual lot history
   - `components/SellAssetModal.tsx`: Bottom sheet modal in Calm Mint theme for recording asset sales (SELL) and cash principal withdrawals (WITHDRAW) with 25-100% presets, over-sell validation, and automatic soft deletion upon 100% exit
