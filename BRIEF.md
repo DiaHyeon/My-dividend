@@ -625,7 +625,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 - **Upstream Timeouts & Sync Safety**: Market fetch fallbacks in `stockService.ts` and `fundService.ts` enforce 5–6s `AbortController` timeouts; `priceSyncService.ts` tracks `successfulFetchCount` so offline failures do not falsely lock `LAST_SYNC_DATE_KEY`.
 
 ### 5.2 Google Play Store & EAS Build Configuration (`app.json`, `eas.json`)
-- **Identifiers & Release Build**: Android package `app.mydividend.portfolio`, iOS bundle ID `app.mydividend.portfolio`, `versionCode: 9`, deep-linking scheme `mydividend`, and EAS profiles (`preview` APK / `production` AAB).
+- **Identifiers & Release Build**: Android package `app.mydividend.portfolio`, iOS bundle ID `app.mydividend.portfolio`, `versionCode: 10`, deep-linking scheme `mydividend`, and EAS profiles (`preview` APK / `production` AAB).
 - **DEX Optimization**: Enforces `enableMinifyInReleaseBuilds: true`, `enableShrinkResourcesInReleaseBuilds: true`, and React Native/Hermes ProGuard keep rules via `expo-build-properties`.
 - **Branding & Splash Screen**: Uses Calm Mint sprout-on-coin icon assets (`icon.png`, transparent `android-icon-foreground.png`, `play-store-icon-512.png`, `favicon.png`) paired with `#EAF3EE` adaptive icon and `expo-splash-screen` (`splash-icon.png`) backgrounds for a seamless launch experience.
 - **Permissions**: Declares `POST_NOTIFICATIONS`, `SCHEDULE_EXACT_ALARM`, `RECEIVE_BOOT_COMPLETED`, and `VIBRATE`, with interactive settings guidance (`Linking.openSettings()`) if denied.

@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "app.mydividend.portfolio",
-      "versionCode": 9,
+      "versionCode": 10,
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/android-icon-foreground.png",
