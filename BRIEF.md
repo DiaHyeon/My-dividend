@@ -6,7 +6,7 @@ Technical specification and system architecture document for the My dividend app
 ## 1. Project Overview
 - **Project Name**: My dividend
 - **Target Platforms**: Android Mobile (tested and previewed via Expo Go) and Web Preview
-- **Core Stack**: Expo SDK 58 (React Native 0.88, React 19.3), TypeScript, Supabase (PostgreSQL, Row Level Security)
+- **Core Stack**: Expo SDK 58 (React Native 0.88.1, React 19.3.0), TypeScript, Supabase (PostgreSQL, Row Level Security)
 - **Primary Goal**: A streamlined, minimalist Dividend Tracker & Holding application designed specifically for Buy & Hold investors, categorizing 3 primary asset classes (Stocks, Mutual Funds, Cash/Fixed Income). It features 12-month net dividend and interest forecasting after withholding tax with automated rolling schedule renewals, advance ex-dividend (XD) reminders, real-time cross-tab state synchronization, authentic benchmark performance comparisons, automated US and Thai (SET) stock lookups with latest closing prices, Thai mutual fund NAV and dividend history integration via SEC Open API v2, and dual-currency purchase recording (USD to THB real-time conversion).
 
 ---
@@ -231,7 +231,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 - Handled by: `src/services/notificationService.ts`
 - **Zero-Configuration Full-Auto Automation**: Automatically schedules reminders 1 day prior to the ex-dividend date at 08:30 AM without manual user intervention.
 - Dedicated Android Notification Channel: `xd-reminders` (High Importance, audio chime, and vibration).
-- Notification message: `🔔 [Symbol] ขึ้นเครื่องหมาย XD พรุ่งนี้! ถือหุ้นไว้เพื่อรับสิทธิเงินปันผล`
+- Notification message: `✦ [Symbol] ขึ้นเครื่องหมาย XD พรุ่งนี้! ถือหุ้นไว้เพื่อรับสิทธิเงินปันผล` (or English equivalent via `src/i18n/`)
 - **Portfolio-wide Auto-Synchronization (`syncAllUpcomingXdReminders`)**: Automatically synchronizes and schedules unexpired upcoming XD dates for active assets on Dashboard load/pull-to-refresh and immediately after CSV bulk portfolio imports.
 - **Hygiene & Single-Transaction Cleanup**: Cancels scheduled reminders on asset deletion and when archiving assets upon deleting their last transaction in `EditTransactionModal.tsx`.
 
@@ -256,7 +256,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 ### 4.8 Segment Classification & Portfolio Allocation (Donut Pie Chart)
 - Handled by: `src/components/CategoryBreakdownModal.tsx`, `src/screens/Portfolio.tsx`, `src/services/sectorService.ts`
 - **Visual Presentation & White Callout Lines**:
-  - High-contrast Donut Pie Chart rendered on a compact minimal dark card (`#0F172A`, ~40% height reduction) with streamlined padding and tighter callout radius.
+  - High-contrast Donut Pie Chart rendered on a compact Calm Mint dark-ink card (`#123D2A`) with streamlined padding.
   - **Crisp White Callout Lines & Single Minor Suppression**: Elegant directional lines linking chart slices directly to percentage and name badges with compact standard dimensions (`length: 16`, `tailLength: 10`, `extraRadius: 48`). When viewing the entire portfolio (`activeCategoryFilter === 'ALL'`) where all 3 categories exist and minor adjacent categories (`fundsPct < 10 || cashPct < 10`) occupy narrow adjacent arcs, the chart automatically applies Single Minor Callout Suppression to hide the callout line of the smaller minor category (tie-breaker: hide Cash) to guarantee zero badge collision and zero off-screen penetration, while fully displaying all categories in the legend below.
   - **Context Isolation**: The bank interest quota meter is omitted from the portfolio allocation card and maintained strictly inside `CategoryBreakdownModal` for CASH details, keeping the allocation overview focused and compact.
   - **Minor Items Grouping (Option A)**:
@@ -579,7 +579,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
   - Backed by Supabase PostgreSQL Row Level Security (RLS) policies checking `auth.uid() = user_id` across `assets`, `transactions`, and `dividend_schedules`.
   - Views (`view_asset_summary`) run with `security_invoker = true`, ensuring users can never inspect or modify assets belonging to other users.
 - **Modern Authentication Flow (`AuthScreen.tsx`)**:
-  - Dark mode FinTech UI matching `#0F172A` theme.
+  - Calm Mint UI (`src/theme/tokens.ts`) with top-right `[ TH | EN ]` language toggle.
   - **Sign In**: Email & Password validation with password visibility toggle.
   - **Sign Up**: Custom Display Name input (`user_metadata.display_name`) + Email + Password.
   - **Forgot Password & 60s Anti-Spam Cooldown**: One-tap password reset request dispatching verification links to user's email via Supabase Auth (`resetPasswordForEmail`) with a 60-second client countdown timer disabling the submit button to prevent spam and rate-limit exhaustion.
@@ -598,198 +598,55 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 
 ---
 
-## 5. Mobile & Network Operational Guidelines
+### 4.24 Calm Mint Design System & Bilingual Localization (`src/theme/`, `src/i18n/`)
+- **Design Tokens (`src/theme/tokens.ts`)**: Single source of truth for the Calm Mint theme (`bg: #EAF3EE`, `surface: #FBFFFD`, `ink: #123D2A`, `accent: #6FCDA8`, `shadow: #A9CDB9`, `gainOnLight: #1F7A52`, `lossOnLight: #B4412D`, `borderWidth: 2`, pill/card/sheet radii, and crisp offset hard shadows).
+- **Typography & UI Kit (`src/theme/useCalmFonts.ts`, `src/components/ui/`)**: Loads `BricolageGrotesque_800ExtraBold`, `JetBrainsMono_700Bold`/`500Medium`, and `NotoSansThai_500Medium`/`700Bold` (without duplicate `fontWeight`) paired with reusable primitives (`Card`, `Pill`, `CapsuleButton`, `HardShadow`, `DashedDivider`, `SheetFrame`, `CalmText`).
+- **Zero-Dependency Bilingual i18n (`src/i18n/`)**:
+  - `th.ts` & `en.ts`: Type-checked Thai and English translation dictionaries (`TranslationDictionary`).
+  - `core.ts` & `index.tsx`: Persistent language selection (`@my_dividend_language` in AsyncStorage, defaulting to `'th'`), Gregorian (AD) vs. Buddhist Era (BE) date formatting, and instant cross-screen switching via `useTranslation()` from `AuthScreen` (`[ TH | EN ]`) or `Dashboard` Settings sheet.
 
-### 5.1 Resolving Expo Go Android Runtime Crashes
-- **Root Cause**:
-  1. `expo-notifications` invokes `warnOfExpoGoPushUsage` which throws an uncaught error in Android Expo Go (Expo SDK 53+ removed remote push from Expo Go).
-  2. In older SDKs (< 58), `TopicSubscriptionModule.android.js` called `requireNativeModule('ExpoTopicSubscriptionModule')` which was absent in Expo Go Android binaries (in `expo-notifications` SDK 58+, it uses `requireOptionalNativeModule` natively).
-- **Integrated Solution & Environment Isolation**:
-  - `scripts/patch-expo-notifications.js` automatically patches `warnOfExpoGoPushUsage` to `console.warn` and injects a fallback dummy for `TopicSubscriptionModule` when needed.
-  - Configured as `"postinstall": "node ./scripts/patch-expo-notifications.js"` in `package.json`.
-  - `notificationService.ts` dynamically evaluates `isRunningInExpoGo` via `expo-constants`:
-    - **In Expo Go**: Safely bypasses native Android notification channel creation and notification scheduling, logging schedules in `AsyncStorage` registry to guarantee zero-crash execution during development.
-    - **In Standalone Builds (Google Play Store)**: Activates native Android Notification Channel (`xd-reminders`, High Importance, audio chime) and native scheduling 1 day prior to XD at 08:30 AM.
-  - Root error boundary `RootErrorBoundary` in `App.tsx` catches unexpected runtime errors gracefully.
+---
 
-### 5.2 Safe Area & Native UI Graphics Standards
-- **Safe Area**: Uses `SafeAreaProvider` and `SafeAreaView` from `react-native-safe-area-context` (never deprecated React Native `SafeAreaView`).
-- **Gradients**: `expo-linear-gradient` powers charts and card overlays.
-- **LogBox Cleanup**: Configured in `App.tsx` to suppress known benign Expo Go push notifications warnings.
+## 5. Build, Security & Operational Architecture
 
-### 5.3 Network Environment & Expo Tunnel Mode
-- **Network Constraint**: Office and institutional WiFi networks (e.g., `CAMT`) enforce AP/Client Isolation, blocking direct LAN IP connections to the dev server.
-- **Mandatory Launch Command**:
+*(Historical development notes and patch logs are archived in [CHANGELOG.md](./CHANGELOG.md).)*
+
+### 5.1 Mobile Runtime, Safe Area & Network Mode
+- **Expo Go Isolation (`notificationService.ts`, `scripts/patch-expo-notifications.js`)**: Evaluates `isRunningInExpoGo` via `expo-constants` so Expo Go safely skips native Android notification channels/scheduling (logging locally) while standalone builds activate full native `xd-reminders` scheduling (`postinstall` patch handles Expo Go warnings). `RootErrorBoundary` in `App.tsx` catches unexpected UI errors.
+- **Safe Area & Charts**: Uses `SafeAreaProvider` and `SafeAreaView` strictly from `react-native-safe-area-context`, and pairs `react-native-gifted-charts` with `expo-linear-gradient` and `react-native-svg`.
+- **Tunnel Mode Requirement**: Institutional WiFi networks with AP/Client Isolation require tunnel mode for device preview:
   ```bash
   node ./node_modules/expo/bin/cli start --tunnel --go --web
   ```
-  *(or `npx expo start --tunnel --go --web`)*
-- Tunnel mode via `@expo/ngrok` provides a public `.exp.direct` proxy enabling instant QR code scanning and bundle loading across any network.
+- **Upstream Timeouts & Sync Safety**: Market fetch fallbacks in `stockService.ts` and `fundService.ts` enforce 5–6s `AbortController` timeouts; `priceSyncService.ts` tracks `successfulFetchCount` so offline failures do not falsely lock `LAST_SYNC_DATE_KEY`.
 
-### 5.4 Google Play Store Configuration & Compliance (`app.json`)
-- **Package Name**: Enforces official unique Android application ID `"package": "app.mydividend.portfolio"` and iOS bundle identifier `"bundleIdentifier": "app.mydividend.portfolio"`.
-- **Version Code**: Managed as integer `versionCode: 9` for Android App Bundle (AAB) store releases.
-- **DEX Code Optimization & R8 Obfuscation**: Enforces `enableMinifyInReleaseBuilds: true`, `enableShrinkResourcesInReleaseBuilds: true`, and React Native/Hermes ProGuard keep rules via `expo-build-properties` to satisfy Google Play Android Vitals DEX optimization requirements (>25% obfuscation threshold).
-- **Deep Linking Scheme**: Configured with `"scheme": "mydividend"` for authentication callbacks.
-- **Visual Branding**: `userInterfaceStyle` set to `"dark"`, with `#0F172A` dark slate adaptive icon background and `#10B981` emerald notification accents to eliminate bright flashes upon app launch.
-- **Permissions**: Declares `POST_NOTIFICATIONS` (Android 13+), `SCHEDULE_EXACT_ALARM`, `RECEIVE_BOOT_COMPLETED`, and `VIBRATE`.
+### 5.2 Google Play Store & EAS Build Configuration (`app.json`, `eas.json`)
+- **Identifiers & Release Build**: Android package `app.mydividend.portfolio`, iOS bundle ID `app.mydividend.portfolio`, `versionCode: 9`, deep-linking scheme `mydividend`, and EAS profiles (`preview` APK / `production` AAB).
+- **DEX Optimization**: Enforces `enableMinifyInReleaseBuilds: true`, `enableShrinkResourcesInReleaseBuilds: true`, and React Native/Hermes ProGuard keep rules via `expo-build-properties`.
+- **Branding & Splash Screen**: Uses Calm Mint sprout-on-coin icon assets (`icon.png`, transparent `android-icon-foreground.png`, `play-store-icon-512.png`, `favicon.png`) paired with `#EAF3EE` adaptive icon and `expo-splash-screen` (`splash-icon.png`) backgrounds for a seamless launch experience.
+- **Permissions**: Declares `POST_NOTIFICATIONS`, `SCHEDULE_EXACT_ALARM`, `RECEIVE_BOOT_COMPLETED`, and `VIBRATE`, with interactive settings guidance (`Linking.openSettings()`) if denied.
 
-### 5.5 Upstream Network Resilience & Offline Sync Safety
-- **Timeout Guards**: Direct Yahoo Finance quote and dividend fetch fallbacks in `stockService.ts` employ 5,000ms–6,000ms `AbortController` timeout guards, preventing connection hanging and eliminating Android Application Not Responding (ANR) risks.
-- **Offline Sync Resilience**: `priceSyncService.ts` tracks `successfulFetchCount`, ensuring that complete network offline periods do not prematurely lock today's sync date (`LAST_SYNC_DATE_KEY`), allowing seamless on-demand sync once internet connectivity resumes.
+### 5.3 Security, Key Hygiene & Anti-Spam Protections
+- **Secrets Hygiene**: Client Supabase keys live strictly in `.env`; `SEC_API_KEY` lives strictly in Supabase Edge Function Secrets (`Deno.env.get("SEC_API_KEY")`). `android.allowBackup` is set to `false` in `app.json`.
+- **Edge Function Auth & Rate Limiting (`supabase/functions/stock-proxy/index.ts`)**: Enforces Fail-Closed (`HTTP 401`) verification against server keys and `/auth/v1/user`, an in-memory sliding-window rate limiter (`100` req / `60s` per client returning `HTTP 429`), and a 5-minute cooldown on `sync-funds`.
+- **Database RLS & Velocity Guard**: All user tables enforce `auth.uid() = user_id` (`portfolio_snapshots` revokes `anon`); `thai_funds_catalog` is client read-only `SELECT` (`010_secure_thai_funds_catalog.sql`); `trg_check_transaction_rate_limit` (`011_anti_spam_velocity_guard.sql`) caps transaction inserts at 500 per 24 hours per user; symbol queries use exact `.eq('symbol', ...)` (never `.ilike()`).
+- **CSV Sanitization & Bounds (`csvService.ts`)**: Limits imports (`MAX_CSV_IMPORT_ROWS = 500`, 30-char symbol cap) and escapes leading formula characters (`=`, `+`, `-`, `@`, `\t`, `\r`) on export.
 
-### 5.6 Holdings Visual Performance Architecture
-- **Zero Pop-in Experience**: In `AssetsScreen.tsx`, holding cards are rendered using `ScrollView` paired with `React.memo` in `AssetSparklineCard.tsx` and Once-a-Day EOD caching (`historyService.ts`). For typical dividend portfolios (10–50 assets), this architecture delivers instantaneous 60 FPS scrolling without the visual blank spaces or delayed pop-in flickers inherent in aggressive lazy rendering.
-
-### 5.7 Agent Operation & Scope Discipline (กฎเหล็กการทำงานของ AI Agent)
-- **Explicit Declaration (ต้องบอกก่อนทำ)**: ก่อนลงมือแก้ไขโค้ดหรือดำเนินการใดๆ ต้องอธิบายให้ผู้ใช้ทราบล่วงหน้าอย่างชัดเจนเสมอ
-- **Strict Scope Boundaries (ห้ามทำเกินกว่าที่บอก)**: ต้องปฏิบัติตามขอบเขตที่ได้แจ้งและที่ได้รับมอบหมายเท่านั้น ห้ามแก้ไข เพิ่มเติม หรือดัดแปลงส่วนอื่นนอกเหนือจากที่บอกไว้โดยเด็ดขาด
-
-### 5.8 Data Integrity & Engine Accuracy Standards
-- **DCA History Preservation in Asset Edit (`EditAssetModal.tsx`)**: When updating an asset with multiple DCA purchase records, the system preserves all historical transaction lots, dates, and recorded exchange rates intact; aggregate shares and cost basis inputs are strictly locked (`editable={false}` with `[ 🔒 DCA X ไม้ ]` badge) with a minimal navigation row (`[ 🧾 มีประวัติซื้อสะสม X รายการ • ดูประวัติแต่ละไม้ › ]`) routing directly to transaction history for individual lot adjustments to prevent destructive lot collapsing.
-- **Schedule Deduplication on Position Accumulation (`AddAssetModal.tsx`, `assetConsolidationService.ts`)**: Adding to existing positions reuses existing projected dividend schedules and updates projected DPU, avoiding duplicate payment schedule rows for the same distribution cycle.
-- **Full 12-Month Horizon for Monthly Dividend Stocks (`stockService.ts`)**: Monthly distribution stocks (e.g., Realty Income `O`) project across all 12 monthly distribution dates (`Math.min(frequency, 12)`), preventing the legacy 4-cycle truncation.
-- **Direct Database Currency Resolution (`Dashboard.tsx`, `returnService.ts`, `currencyService.ts`)**: Currency conversion prioritizes database-persisted `item.currency === 'USD'` directly from Supabase assets, eliminating reliance on hardcoded static ticker lists and ensuring 100% accurate THB valuation for all global assets.
-- **CSV Future Dividend Projection (`csvService.ts`)**: CSV imports dynamically project upcoming 12-month future ex-dividend dates based on historical payout intervals rather than back-dating `xd_date` to transaction purchase dates, ensuring imported assets immediately populate the 12-month cashflow forecast.
-- **Real Benchmark Historical Return Calculation & Authentic Curves (`benchmarkService.ts`)**: Synchronizes authentic 1-year historical monthly closing data for SET (`^SET.BK`), S&P 500 (`^GSPC`), and NASDAQ (`^IXIC`) via Supabase Edge Function to avoid web CORS issues, plotting authentic historical monthly curves rather than straight lines, and models realistic market-beta trajectory for portfolio comparison.
-- **Cross-Tab Real-time Event Bus (`eventService.ts`)**: Provides lightweight pub-sub event distribution (`portfolioEvents.emitRefresh()` / `subscribe()`) that automatically and silently refreshes all permanently mounted screens (`Dashboard`, `Portfolio`, `AssetsScreen`) whenever an asset, transaction, or schedule is modified, preserving zero-latency tab switching and scroll positions.
-- **Rolling Dividend Schedule Auto-Renewal (`priceSyncService.ts`)**: Evaluates active holdings during daily sync and automatically rolls forward the next 12 months of projected dividend schedules whenever upcoming schedules drop below 2 cycles, preventing the 12-month cashflow chart from ever drying up to 0 over multi-year holding.
-- **Dynamic Currency Resolution & Hardcoded List Elimination (`currencyService.ts`)**: Completely eliminated static ticker lists (`KNOWN_US_SYMBOLS`). Symbol currencies are determined dynamically from database persistence (`item.currency === 'USD'`), live market search metadata, and runtime symbol registry, preventing foreign assets from incorrectly falling back to THB.
-- **Timezone Drift Protection (`src/utils/dateUtils.ts`)**: Standardized all date creation on `getLocalDateString()` rather than `new Date().toISOString().split('T')[0]`, preventing the 1-day date shift bug occurring across midnight (00:00–06:59 AM UTC+7) in purchase recordings, schedule generation, and calendar selections.
-
-### 5.9 Standalone Android APK Build & EAS Configuration (`eas.json`)
-- **EAS Build Architecture**: Configured via `eas.json` with a dedicated `preview` profile specifying `"buildType": "apk"` for direct installation on Android devices without Google Play Store intermediation, and a `production` profile with `"buildType": "app-bundle"` (AAB) for official store releases.
-- **Dark Mode Splash Screen (`app.json`)**: Configured `"splash"` with `./assets/splash-icon.png`, `"resizeMode": "contain"`, and `#0F172A` background color, completely eliminating launch screen white flash artifacts.
-- **Android 13/14+ Notification Permission & Settings Guidance**: `notificationService.ts` verifies permission status via `requestNotificationPermissions(true)`. If ungranted, provides an interactive Thai guidance alert with a direct shortcut to system settings (`Linking.openSettings()`), enabling one-tap exact alarm and unconstrained battery optimization configuration.
-- **Unified Remote Database Schema (`005_unified_schema_update.sql`)**: Applied and verified on Supabase Cloud, providing native database columns for `assets.sector`, `assets.currency`, `transactions.exchange_rate`, and `dividend_schedules.is_special`, with clean `DROP VIEW IF EXISTS public.view_asset_summary CASCADE` ensuring zero schema-cache errors.
-
-### 5.10 Security, Key Hygiene & Edge Function Auth Guard Architecture
-- **Zero Client Credential Leakage**:
-  - Eliminated all hardcoded Supabase URLs and Anon Keys from `src/lib/supabase.ts` and `src/services/proxyClient.ts`.
-  - Removed plaintext environment blocks from `eas.json` and eliminated demo credentials from code and `.env`. All credentials are read strictly from local `.env` (client) or Supabase Secrets (server).
-  - SEC Thailand API Key (`SEC_API_KEY`) is stored strictly in Supabase Edge Function Secrets and never exposed in client bundles.
-- **Edge Function Auth Guard Hardening**:
-  - In `supabase/functions/stock-proxy/index.ts`, closed the dummy JWT token bypass and implemented strict **Fail-Closed** security architecture (immediately rejects requests with HTTP 401 if credentials are missing or invalid, completely eliminating fail-open bypass risks).
-  - Auth Guard strictly validates incoming `apikey` and `Authorization` headers against server-side `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, and cryptographically signed Supabase Auth user JWT sessions (`role: 'authenticated'`), ensuring legitimate authenticated app users and client requests seamlessly access upstream Yahoo Finance and SEC APIs while blocking all unauthorized traffic.
-- **Database RLS Hardening (`009_harden_rls_policies.sql`)**:
-  - Restricted `thai_funds_catalog` RLS for authenticated users strictly to `INSERT` and `UPDATE`, eliminating unauthorized `DELETE` capabilities and protecting the 5,790+ fund catalog from malicious deletion.
-  - Hardened `portfolio_snapshots` RLS by removing legacy `anon` grants and `user_id IS NULL` loopholes, strictly enforcing `auth.uid() = user_id`.
-- **Client Cache Privacy on Sign-Out & CSV Sanitization**:
-  - `signOut()` in `src/services/authService.ts` clears both offline portfolio snapshot cache and benchmark valuation checkpoints (`clearPortfolioSnapshotsCache()`), preventing cross-user chart leakage on shared devices.
-  - Implemented OWASP CSV Formula Injection sanitization (`sanitizeCsvField`) in `src/services/csvService.ts` by escaping formula prefixes (`=`, `+`, `-`, `@`) with single quotes upon export.
-
-### 5.11 Multi-DCA Preservation & Transaction Integrity Architecture
-- **Non-destructive Purchase Lot Preservation**: In `EditAssetModal.tsx`, when an asset contains multiple purchase transactions (`txCount > 1`), aggregate share count and cost basis inputs are strictly locked (`editable={false}` with visual lock badge `[ 🔒 DCA X ไม้ ]`).
-- **Elimination of Destructive Transaction Collapsing**: Prevents user edits from inadvertently collapsing, aggregating, or overwriting individual historical purchase lots, ensuring purchase dates, historical FX rates, and lots remain authentic.
-- **1-Tap Lot History Navigation**: Displays a minimal interactive navigation row (`[ 🧾 มีประวัติซื้อสะสม X รายการ • ดูประวัติแต่ละไม้ › ]`), allowing users to smoothly jump directly to the transaction history screen (`AssetsScreen.tsx`) to inspect, edit, or adjust specific purchase lots individually.
-
-### 5.12 DPU Native Currency Standard & Payday Multi-Currency Support
-- **Native Currency Storage**: The `dividend_schedules.dpu` column strictly stores values in the asset's native currency (USD for US stocks, THB for Thai stocks, mutual funds, and bank deposits). Redundant client-side FX pre-conversions are eliminated to prevent double currency conversion errors.
-- **Multi-Currency Payday Confirmation**: The 1-click payday confirmation flow (`handleConfirmPayment`) checks asset currency. For USD assets, the confirmation prompt displays the net amount in `$USD` alongside the estimated THB equivalent (`$X.XX (~฿YY.YY)`), preventing user confusion while leaving `dpu` unaltered in the database (`payment_date` and `is_projected: false` updated only).
-
-### 5.13 Rolling 12-Month Forward Horizon Architecture (Option 1)
-- **12 Consecutive Forward Buckets**: Dynamically generates 12 consecutive monthly forecast buckets starting from the active calendar month (e.g., ต.ค. 2026 to ก.ย. 2027) via `new Date(currentYear, currentCalMonth + i, 1)`.
-- **Elimination of Cross-Year Collision & Double Counting**: Dividend schedules map strictly by unique year-month key (`payoutMonthKey = YYYY-MM`). Past distributions in earlier years are excluded from the forward 12M window, and next year's same-named month (e.g. May 2027) occupies its own dedicated forward bucket (`พ.ค. '27`), completely preventing duplicate accumulation.
-- **Minimal Aesthetic**: Features an emerald `Rolling 12M` pill badge, month span subtitle, and `▲ Now` marker on the current month bar.
-
-### 5.14 Daily Portfolio Valuation Snapshots & Authentic Performance Tracking (`portfolio_snapshots`)
-- **Daily Portfolio Snapshot Persistence**: The `portfolio_snapshots` table records daily portfolio valuation checkpoints (`total_market_value`, `total_cost`, `unrealized_pl`, `unrealized_pl_percent`) via `recordDailyPortfolioSnapshot` in `benchmarkService.ts` upon computing portfolio totals.
-- **Authentic Performance Trajectory**: In `benchmarkService.ts`, when $\ge 2$ historical snapshots exist within the selected timeframe (1M, 3M, 6M, 1Y, ALL), plots authentic portfolio valuation points rather than synthetic straight lines, transitioning seamlessly with beta correlation fallback when snapshots are not yet populated.
-
-### 5.15 Cloud-Persisted Stock Split Protection (`assets.last_split_date`)
-- **Cloud-Persisted Split Status**: Persists applied stock split execution dates directly to Supabase Cloud via `assets.last_split_date` (TEXT, nullable) alongside local `AsyncStorage` caching.
-- **Multi-Device Synchronization**: `detectPendingSplits` checks `last_split_date` from Cloud first, permanently preventing duplicate split prompts or double-split executions across different devices, Expo Go, and Web sessions.
-
-### 5.16 Same-Month Next-Year (+1 Year Roll) & Trailing 365-Day Frequency Architecture
-- **Elimination of Multi-Year Frequency Distortion**: In `priceSyncService.ts`, replaces cumulative lifetime count (`existingList.length`) with the Same-Month Next-Year (+1 Year Roll) strategy, rolling past schedules directly into the matching calendar month next year (`addMonthsSafe(xd_date, 12)`). This preserves authentic corporate distribution cycles (e.g. April & August for SET stocks) without requiring artificial frequency guessing.
-- **Trailing 365-Day Frequency Guard**: For newly added assets with < 2 future schedules, evaluates schedule counts strictly within the trailing 365-day window (`countInLastYear`) rather than lifetime totals, guaranteeing frequency stability across decades of app usage.
-
-### 5.17 Lifetime Cumulative Dividend Preservation for Liquidated Holdings
-- **Preservation across 100% Exits**: In `returnService.ts` and `Dashboard.tsx`, received dividends from archived/liquidated assets (`is_archived: true`) remain permanently counted in `totalCumulativeDividends` and `totalReturn`.
-- **Authentic Wealth Tracking**: Prevents historical cash dividends received in reality from vanishing from portfolio totals when a user trims or completely sells out of an asset position.
-
-### 5.18 Foreign Dividend Exchange Rate Locking & Payday Auto-Lock (`received_fx_rate`, `autoLockPastForeignDividendRates`)
-- **Realized Currency Freezing**: Persists `received_fx_rate` as `NUMERIC(15, 4)` in `dividend_schedules` upon user payday confirmation (`handleConfirmPayment`) or automated payday lock, freezing the THB valuation permanently and eliminating live FX volatility for past realized cashflow.
-- **Automated Payday Lock for Passive Investors**: When daily price synchronization or dashboard load detects foreign dividend schedules where `payment_date <= today` that have not yet been manually locked, `autoLockPastForeignDividendRates` automatically locks the current exchange rate and transitions `is_projected = false`.
-
-### 5.19 Adaptive Learned Payday Lag (`computeLearnedPayoutLag`) & Confirmed Payout Fallbacks
-- **Market-Learned Settlement Lag**: Rather than assuming static settlement offsets, `computeLearnedPayoutLag` calculates asset-specific median lags between `xd_date` and `payment_date` (constrained to 5–45 days) from historical schedules, passing `learnedLagDays` into `estimatePayoutDate` for realistic cashflow calendarization.
-- **Confirmed Dividend Fallback**: In `returnService.ts` and `Dashboard.tsx`, when a dividend is confirmed as received (`is_projected === false`) but purchase date recorded by the user overlaps with or falls after `xd_date` (`eligibleShares <= 0`), applies defensive fallback to shares held as of `payment_date` (or `net_shares`) so authentic verified cashflows are never discarded.
-
-### 5.20 Median-Gap Bank Deposit Frequency Engine (`detectCashFrequency`)
-- **Median Gap Analysis**: Analyzes median month intervals between scheduled interest dates (1 month = `MONTHLY`, 6 months = `SEMI_ANNUAL`, 12 months = `ANNUAL`) rather than naive schedule row counting, preventing interest compounding/divisor bugs across multi-year bank deposit schedules.
-
-### 5.21 Automated Regression Test Suite (`scripts/test_dividend_logic.js`)
-- **Continuous Logic Verification**: Suite of 33 automated unit and integration tests runnable via `npm test`, validating date parsing, learned lag calculation, cash deposit interest accrual, strict XD cutoff enforcement, confirmed payout fallbacks, foreign FX locking, CSV import/export roundtrips with formula injection protection, dynamic currency ticker routing, and single-gap annual dividend frequency detection.
-
-### 5.22 Dual-Layer Thai Mutual Fund NAV Architecture & Real-Time SEC Engine (`web-fct-api.sec.or.th`)
-- **Real-Time SEC Thailand Fund Check Integration**: Automatically queries the official SEC Thailand Fund Check API (`web-fct-api.sec.or.th`), providing real-time latest NAV per unit in ~200ms with Buddhist Era (`2569`) to ISO Gregorian date conversion (`YYYY-MM-DD`). In `stock-proxy`, requests pass full browser emulation headers (`User-Agent: Chrome`, `Referer`, `Origin: https://fundcheck.sec.or.th`) to completely bypass Akamai Bot Manager blocking (HTTP 403) from cloud serverless environments.
-- **Resilient Direct Client Fallback**: Implements a zero-downtime direct client fallback in `fundService.ts` to `web-fct-api.sec.or.th` if the Supabase Edge Function is unreachable or pending deployment, mirroring the Yahoo Finance fallback in `stockService.ts`.
-- **Smart Symbol Normalization**: Intelligently handles symbol variations (with and without hyphens, share class suffix variations like `SCBDVA` vs `SCBDV-A`, `KFGTECH` vs `KF-GTECH-A`, `KFHEALTH-D` vs `KF-HEALTHD`), ensuring accurate quote resolution across all asset management companies (AMCs).
-- **Secondary SEC Open API v2 Fallback**: Retains the registered SEC Open API v2 (`daily-info/nav`) as an auxiliary backend fallback with `proj_id` lookup via `thai_funds_catalog`.
-- **CSV Portfolio Import Parameter Integrity**: Standardizes parameter ordering in `csvService.ts` on `fetchFundNav(undefined, item.symbol)`, ensuring mutual fund NAV quotes are automatically pre-populated on CSV bulk uploads.
-
-### 5.23 Dynamic Currency-First Stock Architecture & Payout Interval Engine
-- **Decoupling from Hardcoded Static Lists**: Completely eliminates static `POPULAR_STOCKS` dependency for market routing. If asset `currency === 'THB'` or symbol ends with `.BK`, the ticker is dynamically mapped to the Thai SET exchange (`${symbol}.BK`) on Yahoo Finance, preserving native THB valuation and avoiding false FX conversions.
-- **Database-First Currency Authority**: In `currencyService.ts` (`resolveIsUSStock`), database-persisted `currency === 'THB'` strictly takes precedence over in-memory dynamic registry caches, permanently guarding against symbol collisions between Thai and US equities (`AP`, `SC`, `EA`, `M`, `TRUE`).
-- **Single-Interval Frequency Detection**: In `stockService.ts` (`fetchDividendAnalysis`), evaluates intervals when `gapsInMonths.length >= 1`, ensuring that annual dividend payers with trailing 12-month gaps are cleanly identified as `frequency = 1` (Annual) rather than falling into naively guessed semi-annual counts. Expands historical analysis window to 5 years (`range=5y`) for deep corporate payout tracking.
-
-### 5.24 Multi-Decade DCA Scalability & Anti-Spam Velocity Protection (`011_anti_spam_velocity_guard.sql`, `csvService.ts`)
-- **No Lifetime Cap for Buy & Hold DCA Investors**: Dividend investors holding assets over 10–30+ years should never be constrained by arbitrary lifetime transaction limits. Normal monthly DCA accumulation (~5–10 transactions/month) generates only ~1,200 rows in 20 years (~0.2 MB), comfortably within Supabase storage boundaries.
-- **Rolling Anti-Spam Velocity Check (500 Tx / 24h)**: PostgreSQL trigger `trg_check_transaction_rate_limit` on `transactions` restricts inserts to 500 per 24 hours per user (`created_at >= NOW() - INTERVAL '24 hours'`). This completely neutralizes automated script flooding and disk space exhaustion attacks while leaving legitimate long-term accumulation completely unhindered.
-- **CSV Import Flood Safeguard**: `csvService.ts` limits bulk file uploads to `MAX_CSV_IMPORT_ROWS = 500` and clips ticker symbols to 30 characters (`cleanSymbol.slice(0, 30)`), preventing device UI thread freezing and payload memory overflow.
-
-### 5.25 PostgREST Query Hardening, Edge Function Rate Limiting & Backup Security (`stock-proxy`, `app.json`)
-- **PostgREST Wildcard Injection Protection**: Replaced `.ilike('symbol', ...)` with exact `.eq('symbol', ...)` across `AddAssetModal.tsx` and `csvService.ts`. This eliminates PostgreSQL query hijacking or unintended pattern matching via `%` and `_` wildcards in user input or imported CSV files.
-- **Edge Function Sliding-Window Rate Limiting**: In `supabase/functions/stock-proxy/index.ts`, implemented an in-memory sliding window rate limiter allowing up to 100 requests per minute per client IP/token. Exceeding requests are rejected immediately with HTTP 429 and `Retry-After: 60` headers, preventing external quote API quota exhaustion.
-- **5-Minute Master Catalog Sync Cooldown**: Applied a 5-minute memory cooldown on `action === 'sync-funds'`, preventing repeated concurrent triggering of full 5,790+ fund catalog synchronization from exhausting server resources.
-- **Android ADB Backup Mitigation**: Configured `"allowBackup": false` under `"android"` in `app.json` to prevent local device data extraction via ADB backup commands on unlocked devices.
-
-### 5.26 Calm Mint Design System & 100% Full Application Rollout
-- **Design Tokens Authority (`src/theme/tokens.ts`)**: Single source of truth for application theme:
-  - Palette: `colors.bg: #EAF3EE`, `surface: #FBFFFD`, `ink: #123D2A`, `accent: #6FCDA8`, `shadow: #A9CDB9`, `track: #D5E6DC`, `muted: #4F6B5C`, `gainOnLight: #1F7A52`, `lossOnLight: #B4412D`, `lossOnDark: #F5A593`.
-  - Metrics: `borderWidth: 2`, `radii.pill: 999`, `radii.field: 16`, `radii.card: 26`, `radii.sheet: 30`, hard shadows `shadowOffset: { sm: 3, md: 4, lg: 6 }`.
-- **Google Fonts Typography Stack**:
-  - `BricolageGrotesque_800ExtraBold`: Display titles and large monetary amounts (Latin & digits).
-  - `JetBrainsMono_700Bold` / `JetBrainsMono_500Medium`: Ticker symbols, metrics, percentages, and table numbers.
-  - `NotoSansThai_500Medium` / `NotoSansThai_700Bold`: Thai text across headers, labels, and descriptions (without duplicate `fontWeight`).
-- **Modular Calm UI Kit (`src/components/ui/`)**:
-  - `Card`: Surface, dark, or plain cards with customizable hard shadows (`sm`, `md`, `lg`) and 2px borders.
-  - `Pill`: Status badges in `ink`, `accent`, `outline`, `dashed`, `outlineDark`, `lossDark`.
-  - `CapsuleButton`: Action buttons in `primary`, `surface`, `danger`, `ghost` with pill geometry.
-  - `HardShadow`: Wrapper component for non-blurred crisp offset shadows (`shadowColor: colors.shadow`).
-  - `DashedDivider`: Clean dashed horizontal line separators using SVG dots/dashes without border collapsing bugs.
-  - `SheetFrame`: Standardized bottom sheet modal container with grab handle, title, close circle, and scrim.
-  - `CalmText`: Unified typography component mapping `variant` directly to the correct font family.
-- **Full Rollout Completion (Phases 1–8)**:
-  - 100% complete across all screens (`Dashboard`, `Portfolio`, `AssetsScreen`, `AuthScreen`) and all modals (`AddAssetModal`, `EditAssetModal`, `SellAssetModal`, `EditTransactionModal`, `CalendarPickerModal`, `SectorPickerModal`, `ImportCsvModal`, `AdjustDividendModal`, `AnnualComparisonSheet`, `GoalSettingsModal`, `CategoryBreakdownModal`, and `OfflineNoticeToast`).
-
-### 5.27 Sign-up Verification Notice, XD Star Iconography, Splash Screen & Git Hygiene
-- **In-App Sign-Up Verification Banner (`AuthScreen.tsx`)**: When a new account is registered requiring email verification, displays a prominent top-pinned Calm Mint banner (`colors.ink`, 2px `colors.accent`, 4px shadow) holding for 2.0 seconds with concise bilingual text (`ยืนยันอีเมลของคุณ / Verify Email ✉️`) before smoothly auto-transitioning to the Sign In tab, with 1-tap instant dismissal.
-- **Bilingual Email Guidance Alerts**: Concise bilingual alerts for unconfirmed email login attempts and verification reminders, eliminating lengthy obstructive text while preserving essential troubleshooting steps.
-- **Ex-Dividend (XD) Star Symbol (`notificationService.ts`)**: Formats all scheduled XD reminders with the Calm Mint star symbol `✦ [Symbol]` (e.g., `✦ [PTT] ขึ้นเครื่องหมาย XD พรุ่งนี้! ถือหุ้นไว้เพื่อรับสิทธิเงินปันผล`), replacing the yellow bell emoji `🔔` for sleek, minimalist, and premium brand aesthetics.
-- **Full-Bleed Seamless Splash Screen (`app.json`, `assets/splash-icon.png`)**: Pre-processed `assets/splash-icon.png` perimeter to eliminate white squircle corner artifacts with pure `#131E30` dark fill, paired with unified `backgroundColor: "#131E30"` in `app.json` (`expo-splash-screen` plugin) for a 100% borderless launch experience.
-- **Git Hygiene for Design Materials (`.gitignore`)**: Added `calm-bundle/`, `docs/calm/`, and `*.html` to `.gitignore` and untracked them from repository history, ensuring external HTML prototypes and planning bundles remain strictly local and are never committed or pushed to GitHub.
-
-### 5.28 Bilingual Support (`th` / `en`) & Expo SDK 58 Upgrade
-- **Lightweight Zero-Dependency i18n Engine (`src/i18n/`)**:
-  - `src/i18n/th.ts` & `src/i18n/en.ts`: Type-checked Thai and English dictionaries (`TranslationDictionary`, 764 matching keys across all screens, modals, charts, alerts, notifications, and services).
-  - `src/i18n/core.ts`: Pure TypeScript translation store (`@my_dividend_language` in AsyncStorage, defaulting to `'th'`) compatible with both React Native UI and Node test runners, handling Gregorian (AD) vs Buddhist Era (BE) date formatting (`formatDisplayDate`, `formatCalendarMonthYear`) and localized payout frequency labels (`localizeFrequencyLabel`).
-  - `src/i18n/index.tsx`: React `LanguageProvider` (wrapping `App.tsx`) and `useTranslation()` hook for instant cross-screen language switching without restarting.
-- **Language Switcher UX & Responsive Layout Refinements**:
-  - **Auth (`AuthScreen.tsx`)**: Added a compact top-right `[ TH | EN ]` pill switcher.
-  - **Overview (`Dashboard.tsx`)**: Replaced the header door icon with a Settings button (`settings-outline`) opening a Calm Mint `SheetFrame` containing Language Selection (`ไทย (TH)` / `English (EN)`) and Sign Out (`colors.lossOnLight`).
-  - **Holdings Header (`AssetsScreen.tsx`)**: Adjusted English display title (`size={24}`, `numberOfLines={2}`, `adjustsFontSizeToFit`), compact header pills (`38px`), and single-line segmented tab labels (`Holdings (N)` / `History (N)`) to prevent horizontal text overflow in English mode.
-- **Expo SDK 58 Upgrade (`package.json`, `app.json`)**:
-  - Upgraded to `expo@^58.0.0` (`58.0.26`), `react@19.3.0`, `react-native@0.88.1`, and 16 SDK 58-aligned dependencies (`expo-notifications@~58.1.9`, `expo-splash-screen@~58.0.14`, `expo-status-bar@~58.0.5`, `react-native-svg@15.16.0`, etc.).
-  - Removed deprecated top-level `splash` and `android.splash` fields from `app.json` to comply with Expo SDK 58 config schema (preserving `#131E30` splash via `expo-splash-screen` plugin) and updated `Modal.onRequestClose` in `AddAssetModal.tsx` to return `void` for React 19.3 / RN 0.88 strict types (verified with `expo-doctor` `20/20`, `tsc --noEmit` `0` errors, and `npm test` `83/83` passing).
+### 5.4 Automated Verification Suite (`scripts/`)
+- Runnable via `npm test`: compiles TypeScript (`tsc`) and runs automated test suites in `scripts/`:
+  - `test_dividend_logic.js`: Date/timezone math, learned payout lag, cash interest accrual, XD cutoffs, FX locking, CSV sanitization roundtrips, and currency routing.
+  - `test_security_hardening.js`: Proxy auth guards, RLS catalog write revocation, rate limits, cooldowns, and velocity triggers.
+  - `test_performance_scenarios.js`: Benchmark inception alignment, timeline axes, cash exclusion, and negative-territory chart scaling.
 
 ---
 
 ## 6. Project File Structure
+- `AGENTS.md` & `CLAUDE.md`: Concise AI agent rules, invariants, and verification protocol
+- `BRIEF.md`: Current system specification and architecture (Single Source of Truth)
+- `CHANGELOG.md`: Chronological release notes and historical development logs
 - `App.tsx`: Root Application Component with `RootErrorBoundary`, docked Calm Mint bottom tab navigation (`Overview`, `Portfolio`, `Holdings`), and top dashed divider
 - `index.ts`: Application entry point registering Root Component with Expo
-- `app.json`: Expo configuration, Android permissions, full-bleed seamless `#131E30` splash screen, and plugin registry
+- `app.json`: Expo configuration, Android permissions, Calm Mint `#EAF3EE` splash/adaptive icon, and plugin registry
 - `eas.json`: Expo Application Services (EAS) Build configuration file for compiling standalone Android APK and AAB packages
 - `.gitignore`: Git exclusion rules protecting sensitive files, test builds, and local design prototypes (`calm-bundle/`, `docs/calm/`, `*.html`)
 - `src/`

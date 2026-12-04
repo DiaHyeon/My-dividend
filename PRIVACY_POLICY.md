@@ -86,24 +86,4 @@
 หากท่านมีข้อสงสัยหรือข้อเสนอแนะเกี่ยวกับนโยบายความเป็นส่วนตัวนี้ สามารถติดต่อผู้พัฒนาได้ที่:
 - **ผู้พัฒนา**: DiaHyeon
 - **อีเมล**: mydividend.support@gmail.com
-- **GitHub Repository**: [โปรดระบุลิงก์ GitHub เช่น https://github.com/DiaHyeon/my-dividend]
-
----
-
-<br>
-
-## คำแนะนำสำหรับผู้พัฒนา: วิธีนำ Privacy Policy ไปโฮสต์เป็นลิงก์สาธารณะสำหรับ Google Play Console
-
-Google Play Console บังคับให้ต้องใส่ URL สาธารณะที่สามารถเปิดดูผ่านเบราว์เซอร์ได้ตลอดเวลา สามารถนำไฟล์นี้ไปโฮสต์ได้ง่ายและฟรีผ่าน **GitHub Pages** ตามขั้นตอนดังนี้:
-
-1. **สร้างไฟล์ในโฟลเดอร์ `docs/` บน GitHub**:
-   - นำเนื้อหาในไฟล์นี้ไปใส่ไว้ในไฟล์ `docs/index.html` หรือ `docs/privacy-policy.md` บน GitHub Repository ของท่าน
-2. **เปิดใช้งาน GitHub Pages**:
-   - ไปที่ GitHub Repo -> เลือกแท็บ **Settings** -> เลือกเมนู **Pages** ด้านซ้าย
-   - ในหัวข้อ *Build and deployment*: เลือก Source เป็น `Deploy from a branch`
-   - เลือก Branch เป็น `main` (หรือ `master`) และเลือกโฟลเดอร์เป็น `/docs` แล้วกด **Save**
-3. **รับลิงก์สาธารณะ**:
-   - GitHub จะสร้าง URL สาธารณะให้ เช่น:  
-     `https://[username].github.io/[repo-name]/`
-4. **นำลิงก์ไปกรอกใน Google Play Console**:
-   - ใน Google Play Console -> ไปที่เมนู **App Content (เนื้อหาแอป)** -> หัวข้อ **Privacy Policy (นโยบายความเป็นส่วนตัว)** -> วาง URL ที่ได้จากข้อ 3 แล้วกดบันทึก
+- **GitHub Repository**: https://github.com/DiaHyeon/My-dividend
