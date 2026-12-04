@@ -4,14 +4,20 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>นโยบายความเป็นส่วนตัว (Privacy Policy) - My dividend</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700;800&family=Noto+Sans+Thai:wght@400;500;700&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg: #0F172A;
-      --card-bg: #1E293B;
-      --text-main: #F8FAFC;
-      --text-muted: #94A3B8;
-      --accent: #10B981;
-      --border: #334155;
+      --bg: #EAF3EE;
+      --surface: #FBFFFD;
+      --ink: #123D2A;
+      --accent: #6FCDA8;
+      --accent-dark: #1F7A52;
+      --shadow: #A9CDB9;
+      --track: #D5E6DC;
+      --muted: #4F6B5C;
+      --divider: #C9DDD1;
     }
     * {
       box-sizing: border-box;
@@ -19,90 +25,128 @@
       padding: 0;
     }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-family: "Noto Sans Thai", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
       background-color: var(--bg);
-      color: var(--text-main);
-      line-height: 1.7;
-      padding: 40px 20px;
+      color: var(--ink);
+      line-height: 1.75;
+      padding: 36px 18px 56px;
     }
     .container {
-      max-width: 800px;
+      max-width: 820px;
       margin: 0 auto;
-      background: var(--card-bg);
-      padding: 40px;
-      border-radius: 16px;
-      border: 1px solid var(--border);
-      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
+      background: var(--surface);
+      padding: 36px 32px;
+      border-radius: 26px;
+      border: 2px solid var(--ink);
+      box-shadow: 6px 6px 0 var(--shadow);
+    }
+    @media (max-width: 600px) {
+      .container {
+        padding: 24px 18px;
+        border-radius: 20px;
+      }
     }
     h1 {
-      font-size: 2rem;
-      color: var(--text-main);
-      margin-bottom: 8px;
+      font-family: "Bricolage Grotesque", "Noto Sans Thai", sans-serif;
+      font-size: 1.9rem;
+      font-weight: 800;
+      color: var(--ink);
+      margin-bottom: 10px;
+      line-height: 1.25;
     }
     .meta {
-      color: var(--text-muted);
-      font-size: 0.95rem;
+      color: var(--muted);
+      font-size: 0.92rem;
       margin-bottom: 24px;
       padding-bottom: 16px;
-      border-bottom: 1px solid var(--border);
+      border-bottom: 2px dashed var(--divider);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 14px;
     }
     .meta strong {
-      color: var(--accent);
+      color: var(--ink);
     }
     h2 {
-      font-size: 1.3rem;
-      color: var(--accent);
-      margin-top: 32px;
+      font-size: 1.22rem;
+      font-weight: 700;
+      color: var(--ink);
+      margin-top: 30px;
       margin-bottom: 12px;
-      border-left: 4px solid var(--accent);
-      padding-left: 10px;
+      border-left: 5px solid var(--accent);
+      padding-left: 12px;
     }
     h3 {
-      font-size: 1.1rem;
-      color: #E2E8F0;
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--accent-dark);
       margin-top: 16px;
       margin-bottom: 8px;
     }
     p {
-      margin-bottom: 16px;
-      color: #CBD5E1;
+      margin-bottom: 14px;
+      color: var(--ink);
     }
     ul {
-      margin-left: 24px;
+      margin-left: 22px;
       margin-bottom: 16px;
-      color: #CBD5E1;
+      color: var(--ink);
     }
     li {
-      margin-bottom: 6px;
+      margin-bottom: 7px;
     }
     .badge {
       display: inline-block;
-      background: rgba(16, 185, 129, 0.15);
-      color: var(--accent);
-      padding: 4px 12px;
-      border-radius: 20px;
-      font-size: 0.85rem;
-      font-weight: 600;
-      margin-bottom: 16px;
+      background: var(--accent);
+      color: var(--ink);
+      border: 2px solid var(--ink);
+      padding: 4px 14px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      margin-bottom: 14px;
+      box-shadow: 2px 2px 0 var(--ink);
     }
     .highlight-box {
-      background: rgba(15, 23, 42, 0.6);
-      border: 1px solid var(--border);
-      padding: 16px;
-      border-radius: 8px;
-      margin-bottom: 20px;
+      background: var(--bg);
+      border: 2px solid var(--ink);
+      padding: 14px 16px;
+      border-radius: 16px;
+      margin-bottom: 18px;
+      box-shadow: 3px 3px 0 var(--shadow);
+    }
+    .contact-card {
+      background: var(--ink);
+      color: var(--surface);
+      padding: 20px 22px;
+      border-radius: 20px;
+      margin-top: 14px;
+      box-shadow: 4px 4px 0 var(--shadow);
+    }
+    .contact-card p,
+    .contact-card ul,
+    .contact-card li {
+      color: var(--surface);
+    }
+    .contact-card a {
+      color: var(--accent);
+      font-weight: 700;
     }
     a {
-      color: var(--accent);
-      text-decoration: none;
+      color: var(--accent-dark);
+      font-weight: 600;
+      text-decoration: underline;
+      text-underline-offset: 3px;
     }
     a:hover {
-      text-decoration: underline;
+      opacity: 0.85;
     }
     footer {
       text-align: center;
-      margin-top: 40px;
-      color: var(--text-muted);
+      margin-top: 34px;
+      padding-top: 18px;
+      border-top: 2px dashed var(--divider);
+      color: var(--muted);
       font-size: 0.85rem;
     }
   </style>
@@ -113,9 +157,10 @@
     <span class="badge">Official Legal Document</span>
     <h1>นโยบายความเป็นส่วนตัว (Privacy Policy)</h1>
     <div class="meta">
-      <strong>แอปพลิเคชัน:</strong> My dividend &nbsp;|&nbsp; 
-      <strong>ผู้พัฒนา:</strong> DiaHyeon &nbsp;|&nbsp; 
-      <strong>วันที่มีผลบังคับใช้:</strong> 30 กันยายน 2026
+      <span><strong>แอปพลิเคชัน:</strong> My dividend</span>
+      <span><strong>ผู้พัฒนา:</strong> DiaHyeon</span>
+      <span><strong>วันที่มีผลบังคับใช้:</strong> 30 กันยายน 2026</span>
+      <span><strong>อัปเดตล่าสุด:</strong> 5 ธันวาคม 2026</span>
     </div>
 
     <p>
@@ -134,25 +179,27 @@
 
     <h3>1.2 ข้อมูลพอร์ตและการลงทุน (Financial Portfolio Data)</h3>
     <ul>
-      <li>รายการสินทรัพย์ที่ผู้ใช้บันทึก (ชื่อย่อหุ้น, กองทุนรวม, บัญชีเงินฝากธนาคาร)</li>
-      <li>ข้อมูลธุรกรรม (จำนวนหุ้น, ราคาต้นทุน, วันที่ทำรายการ, อัตราแลกเปลี่ยน)</li>
-      <li>ข้อมูลการปรับแต่งเงินปันผล และการตั้งค่าเป้าหมายรายได้พาสซีฟประจำเดือน</li>
+      <li>รายการสินทรัพย์ที่ผู้ใช้บันทึก (ชื่อย่อหุ้น, กองทุนรวม, บัญชีเงินฝากธนาคาร และหมวดหมู่/กลุ่มอุตสาหกรรม)</li>
+      <li>ข้อมูลธุรกรรมการซื้อ ขาย ถอนเงิน และแตกพาร์ (จำนวนหุ้น/หน่วย, ราคาต้นทุน, วันที่ทำรายการ, วันที่แตกพาร์ล่าสุด <code>last_split_date</code>, และอัตราแลกเปลี่ยน)</li>
+      <li>ข้อมูลตารางและประวัติเงินปันผล/ดอกเบี้ย (DPU, วันที่ XD/จ่ายเงิน, สถานะปันผลพิเศษ, อัตราภาษีหัก ณ ที่จ่าย, และอัตราแลกเปลี่ยนที่ได้รับจริง <code>received_fx_rate</code>)</li>
+      <li>บันทึกมูลค่าพอร์ตรายวัน (<code>portfolio_snapshots</code>) สำหรับแสดงกราฟผลตอบแทนย้อนหลัง และการตั้งค่าเป้าหมายรายได้พาสซีฟประจำเดือน</li>
     </ul>
     <div class="highlight-box">
-      <em>หมายเหตุ: ข้อมูลเหล่านี้เป็นข้อมูลจำลองหรือบันทึกส่วนบุคคลที่ผู้ใช้ป้อนเอง แอปพลิเคชันไม่มีการเชื่อมต่อกับบัญชีธนาคารหรือบัญชีซื้อขายหลักทรัพย์จริงของผู้ใช้แต่อย่างใด</em>
+      <em>หมายเหตุ: ข้อมูลเหล่านี้เป็นข้อมูลบันทึกส่วนบุคคลที่ผู้ใช้ป้อนเอง (หรือนำเข้าผ่านไฟล์ CSV ด้วยตนเอง) แอปพลิเคชันไม่มีการเชื่อมต่อกับบัญชีธนาคารหรือบัญชีซื้อขายหลักทรัพย์จริงของผู้ใช้แต่อย่างใด</em>
     </div>
 
     <h3>1.3 ข้อมูลที่จัดเก็บบนอุปกรณ์ (Local Storage / Cache)</h3>
     <ul>
-      <li>แคชข้อมูลพอร์ตในเครื่อง (AsyncStorage) เพื่อรองรับการเปิดใช้งานแบบออฟไลน์</li>
-      <li>สถานะการตั้งค่า เช่น โหมดซ่อนตัวเลข (Privacy Mode) และวันที่ซิงก์ราคาล่าสุด</li>
+      <li>แคชข้อมูลพอร์ต แคชกราฟย้อนหลัง 7 วัน และแคช Snapshot พอร์ตในเครื่อง (AsyncStorage) เพื่อรองรับการเปิดใช้งานแบบออฟไลน์ (ซึ่งจะถูกล้างเมื่อผู้ใช้กดออกจากระบบ)</li>
+      <li>การตั้งค่าการใช้งานบนอุปกรณ์ เช่น การเลือกภาษา (ไทย/อังกฤษ), โหมดซ่อนตัวเลข (Privacy Mode), ชื่อที่ใช้แสดงผล, วันที่ซิงก์ราคาล่าสุด และสถานะปันผลพิเศษ</li>
+      <li>กำหนดการแจ้งเตือนวันขึ้นเครื่องหมาย XD ล่วงหน้าบนอุปกรณ์ (Local Notifications)</li>
     </ul>
 
     <h2>2. ข้อมูลที่เราไม่เก็บรวบรวม (Information We Do NOT Collect)</h2>
     <ul>
       <li><strong>ไม่มีการติดตามตำแหน่ง (No GPS / Location Tracking)</strong></li>
       <li><strong>ไม่มีการเข้าถึงกล้อง ไมโครโฟน หรือสมุดโทรศัพท์ (No Camera, Microphone, or Contacts Access)</strong></li>
-      <li><strong>ไม่มีการติดตั้ง SDK วิเคราะห์พฤติกรรมหรือโฆษณา (No Google Analytics, Firebase, Sentry, Facebook SDK หรือ AdMob)</strong></li>
+      <li><strong>ไม่มีการติดตั้ง SDK วิเคราะห์พฤติกรรมหรือโฆษณา (No Google Analytics, Firebase Analytics, Sentry, Facebook SDK หรือ AdMob)</strong></li>
       <li><strong>ไม่มีการเก็บ Advertising ID (AAID)</strong></li>
     </ul>
 
@@ -160,40 +207,47 @@
     <p>เราใช้ข้อมูลของผู้ใช้เพื่อวัตถุประสงค์ดังต่อไปนี้เท่านั้น:</p>
     <ul>
       <li>ให้บริการและรักษาความปลอดภัยของระบบบัญชีผู้ใช้ (Authentication)</li>
-      <li>ประมวลผลและแสดงผลภาพรวมพอร์ตการลงทุน การคำนวณภาษี และการคาดการณ์เงินปันผลล่วงหน้า 12 เดือน</li>
-      <li>จัดส่งการแจ้งเตือนวันขึ้นเครื่องหมาย XD ตามปฏิทินที่ผู้ใช้ถือครองสินทรัพย์บนอุปกรณ์</li>
+      <li>ประมวลผลและแสดงผลภาพรวมพอร์ตการลงทุน การคำนวณภาษี และการคาดการณ์เงินปันผล/ดอกเบี้ยล่วงหน้า 12 เดือน</li>
+      <li>จัดส่งการแจ้งเตือนวันขึ้นเครื่องหมาย XD ล่วงหน้าตามปฏิทินสินทรัพย์ที่ผู้ใช้ถือครองบนอุปกรณ์</li>
+      <li>รองรับการนำเข้าและส่งออกข้อมูลพอร์ตส่วนบุคคลผ่านไฟล์ CSV ด้วยตนเอง</li>
     </ul>
 
-    <h2>4. การเปิดเผยและการแบ่งปันข้อมูล (Data Sharing & Third Parties)</h2>
+    <h2>4. การเปิดเผยและการแบ่งปันข้อมูล (Data Sharing &amp; Third Parties)</h2>
     <p><strong>เราไม่ขาย แลกเปลี่ยน ให้เช่า หรือส่งต่อข้อมูลส่วนบุคคลของผู้ใช้ให้แก่บุคคลที่สามเพื่อการค้าหรือโฆษณาใดๆ ทั้งสิ้น</strong></p>
-    <p>ข้อมูลจะถูกส่งและจัดเก็บบนโครงสร้างพื้นฐานของผู้ให้บริการคลาวด์ที่ปลอดภัย ได้แก่:</p>
+    <p>ข้อมูลมีการส่งผ่านไปยังบริการโครงสร้างพื้นฐานที่จำเป็นต่อการทำงานของแอปดังนี้:</p>
     <ul>
       <li><strong>Supabase (Supabase Inc.):</strong> สำหรับบริการจัดเก็บฐานข้อมูลและระบบยืนยันตัวตน มีการปกป้องข้อมูลด้วยนโยบาย Row Level Security (RLS) เพื่อให้ผู้ใช้แต่ละคนสามารถเข้าถึงได้เฉพาะข้อมูลของตนเองเท่านั้น</li>
+      <li><strong>ผู้ให้บริการข้อมูลตลาดหลักทรัพย์และกองทุนรวมภายนอก (เช่น สำนักงาน ก.ล.ต. SEC Open API และ Public Market Data Feeds ผ่าน Supabase Edge Function <code>stock-proxy</code>):</strong> แอปจะส่ง <strong>เฉพาะชื่อย่อหลักทรัพย์/กองทุนสาธารณะ (Ticker Symbol)</strong> เพื่อดึงราคาล่าสุด NAV และประวัติปันผลเท่านั้น โดย <strong>ไม่มีการส่งอีเมล ข้อมูลบัญชี จำนวนหุ้น หรือยอดเงินของผู้ใช้</strong> แนบไปด้วย</li>
     </ul>
 
     <h2>5. ความปลอดภัยของข้อมูล (Data Security)</h2>
     <ul>
       <li>ข้อมูลทั้งหมดที่ส่งผ่านเครือข่ายระหว่างแอปพลิเคชันและเซิร์ฟเวอร์ได้รับการเข้ารหัสด้วยโปรโตคอลมาตรฐาน <strong>HTTPS / TLS</strong></li>
-      <li>ข้อมูลในฐานข้อมูลถูกแยกสิทธิ์อย่างเด็ดขาดตาม User ID ผ่าน Row Level Security</li>
+      <li>ข้อมูลในฐานข้อมูลถูกแยกสิทธิ์อย่างเด็ดขาดตาม User ID ผ่าน Row Level Security และป้องกันการสแปมคำขอผ่านระบบตรวจสอบสิทธิ์และ Rate Limiting</li>
     </ul>
 
-    <h2 id="data-deletion">6. สิทธิ์ของผู้ใช้และการลบข้อมูล (User Rights & Data Deletion)</h2>
-    <p>ผู้ใช้มีสิทธิ์ในการจัดการข้อมูลของตนเองอย่างเต็มที่:</p>
+    <h2 id="data-deletion">6. สิทธิ์ของผู้ใช้และการลบข้อมูล (User Rights &amp; Data Deletion)</h2>
+    <p>ผู้ใช้มีสิทธิ์ในการจัดการและลบข้อมูลของตนเองอย่างเต็มที่:</p>
     <ul>
-      <li><strong>การแก้ไขหรือลบรายการ:</strong> ผู้ใช้สามารถแก้ไขหรือลบรายการสินทรัพย์และธุรกรรมได้ด้วยตนเองผ่านหน้าแอปพลิเคชันแบบเรียลไทม์</li>
-      <li><strong>การขอลบบัญชีและข้อมูลทั้งหมด (Account & Data Deletion):</strong> ผู้ใช้สามารถแจ้งความประสงค์ขอลบบัญชีผู้ใช้และข้อมูลทั้งหมดที่เชื่อมโยงกับบัญชีได้ โดยส่งอีเมลมาที่: <strong><a href="mailto:mydividend.support@gmail.com">mydividend.support@gmail.com</a></strong> พร้อมระบุหัวข้อ "ขอลบบัญชี My dividend" เมื่อได้รับการยืนยัน ระบบจะดำเนินการลบข้อมูลของผู้ใช้ออกจากฐานข้อมูลอย่างถาวร</li>
+      <li><strong>การแก้ไขหรือลบรายการในแอป:</strong> ผู้ใช้สามารถแก้ไข/ลบรายการสินทรัพย์และธุรกรรมได้ด้วยตนเองผ่านหน้าแอปพลิเคชันแบบเรียลไทม์ รวมถึงล้างข้อมูลแคชในเครื่องได้ทันทีเมื่อกดออกจากระบบ (Sign Out) หรือถอนการติดตั้งแอป</li>
+      <li><strong>การขอลบบัญชีและข้อมูลทั้งหมดถาวร (Account &amp; Data Deletion):</strong> ปัจจุบันสามารถยื่นคำร้องโดยส่งอีเมลมาที่ <strong><a href="mailto:mydividend.support@gmail.com">mydividend.support@gmail.com</a></strong> พร้อมระบุหัวข้อ <em>"ขอลบบัญชี My dividend"</em> และแจ้งอีเมลที่ใช้ลงทะเบียน</li>
+      <li><strong>ข้อมูลที่จะถูกลบถาวรและระยะเวลาดำเนินการ:</strong> เมื่อได้รับการยืนยันความเป็นเจ้าของบัญชี ระบบจะลบข้อมูลทั้งหมดออกจากฐานข้อมูลถาวร (ได้แก่ บัญชีผู้ใช้, รายการสินทรัพย์, ประวัติธุรกรรม, ตารางเงินปันผล, และ Snapshot มูลค่าพอร์ต) <strong>ภายใน 7–14 วันทำการ</strong> โดยไม่มีการเก็บข้อมูลส่วนบุคคลสำรองไว้หลังลบเสร็จสิ้น</li>
     </ul>
 
-    <h2>7. การเปลี่ยนแปลงนโยบายความเป็นส่วนตัว</h2>
+    <h2>7. การเปลี่ยนแปลงนโยบายความเป็นส่วนตัว (Changes to Privacy Policy)</h2>
     <p>เราอาจปรับปรุงนโยบายความเป็นส่วนตัวนี้เป็นครั้งคราวตามการพัฒนาของฟีเจอร์แอปพลิเคชันหรือข้อกำหนดทางกฎหมาย การเปลี่ยนแปลงใดๆ จะมีผลทันทีเมื่อมีการเผยแพร่นโยบายฉบับปรับปรุงบนหน้านี้</p>
 
     <h2>8. ช่องทางการติดต่อ (Contact Us)</h2>
-    <p>หากท่านมีข้อสงสัยหรือข้อเสนอแนะเกี่ยวกับนโยบายความเป็นส่วนตัวนี้ สามารถติดต่อผู้พัฒนาได้ที่:</p>
-    <ul>
-      <li><strong>ผู้พัฒนา:</strong> DiaHyeon</li>
-      <li><strong>อีเมล:</strong> <a href="mailto:mydividend.support@gmail.com">mydividend.support@gmail.com</a></li>
-      <li><strong>GitHub Repository:</strong> <a href="https://github.com/DiaHyeon/My-dividend">https://github.com/DiaHyeon/My-dividend</a></li>
-    </ul>
+    <div class="contact-card">
+      <p>หากท่านมีข้อสงสัย ข้อเสนอแนะ หรือต้องการติดต่อขอลบบัญชีเกี่ยวกับนโยบายความเป็นส่วนตัวนี้ สามารถติดต่อผู้พัฒนาได้ที่:</p>
+      <ul>
+        <li><strong>ผู้พัฒนา:</strong> DiaHyeon</li>
+        <li><strong>อีเมล:</strong> <a href="mailto:mydividend.support@gmail.com">mydividend.support@gmail.com</a></li>
+        <li><strong>Privacy Policy Web URL:</strong> <a href="https://diahyeon.github.io/My-dividend/">https://diahyeon.github.io/My-dividend/</a></li>
+        <li><strong>Data Deletion URL:</strong> <a href="https://diahyeon.github.io/My-dividend/#data-deletion">https://diahyeon.github.io/My-dividend/#data-deletion</a></li>
+        <li><strong>GitHub Repository:</strong> <a href="https://github.com/DiaHyeon/My-dividend">https://github.com/DiaHyeon/My-dividend</a></li>
+      </ul>
+    </div>
 
     <footer>
       &copy; 2026 DiaHyeon. All rights reserved. &nbsp;|&nbsp; My dividend App

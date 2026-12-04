@@ -89,7 +89,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 
 ## เอกสารทางกฎหมายและลิขสิทธิ์
 - รายการไลบรารีโอเพนซอร์ส: [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md)
-- นโยบายความเป็นส่วนตัว: [PRIVACY_POLICY.md](./PRIVACY_POLICY.md)
+- นโยบายความเป็นส่วนตัว: [PRIVACY_POLICY.md](./PRIVACY_POLICY.md) | หน้าเว็บสาธารณะ: https://diahyeon.github.io/My-dividend/ (ขอลบบัญชี: [#data-deletion](https://diahyeon.github.io/My-dividend/#data-deletion))
 - ลิขสิทธิ์โครงการ: เผยแพร่ภายใต้ **MIT License** — ดูรายละเอียดใน [LICENSE](./LICENSE)
 
 Copyright (c) 2026 DiaHyeon
