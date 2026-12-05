@@ -53,12 +53,13 @@ const {
   calculatePortfolioCashTaxSummary,
   evaluateCashTax,
 } = require('../scratch/test_build/src/services/taxService');
-const { calculatePortfolioReturns, calculateAnnualYoYMetrics, resolveScheduleEligiblePosition } = require('../scratch/test_build/src/services/returnService');
+const { calculatePortfolioReturns, calculateAnnualYoYMetrics, resolveScheduleEligiblePosition, isDividendScheduleReceived, summarizeForecastStatus } = require('../scratch/test_build/src/services/returnService');
 const { generateCsvTemplate, exportPortfolioToCsv, parseAndValidateCsv } = require('../scratch/test_build/src/services/csvService');
 const { resolveIsUSStock } = require('../scratch/test_build/src/services/currencyService');
 const { resolveTargetStockSymbol, analyzeStockDividendHistory } = require('../scratch/test_build/src/services/stockService');
 const { analyzeFundDividendItems } = require('../scratch/test_build/src/services/fundService');
 const { calculateSplitAdjustedScheduleDpu } = require('../scratch/test_build/src/services/splitService');
+const { buildMissingRollingSchedulesForAsset } = require('../scratch/test_build/src/services/priceSyncService');
 const { getBenchmarkComparison } = require('../scratch/test_build/src/services/benchmarkService');
 
 let passedTests = 0;
@@ -858,6 +859,61 @@ async function main() {
     assert.ok(editCode.includes(".eq('is_projected', true)"), 'EditAssetModal bulk sync must target projected schedules only');
   });
 
+  runTest('5.13 buildMissingRollingSchedulesForAsset rolls multi-year stale schedules (2024 -> 2027) preserving seasonal DPUs', () => {
+    const asset = { id: 'old-advanc', asset_type: 'STOCKS', is_archived: false };
+    const existing = [
+      { id: 'o1', xd_date: '2024-04-02', dpu: 6.0, is_special: false },
+      { id: 'o2', xd_date: '2024-08-20', dpu: 4.0, is_special: false },
+      // Special dividend in 2024 must NOT be rolled into 2027
+      { id: 'os', xd_date: '2024-05-10', dpu: 10.0, is_special: true },
+    ];
+    const refDate = parseLocalDateParts('2026-12-05');
+    const missing = buildMissingRollingSchedulesForAsset(asset, existing, new Set(), refDate);
+
+    assert.deepStrictEqual(
+      missing.map((m) => ({ xd_date: m.xd_date, dpu: m.dpu })),
+      [
+        { xd_date: '2027-04-02', dpu: 6.0 },
+        { xd_date: '2027-08-20', dpu: 4.0 },
+      ]
+    );
+  });
+
+  runTest('5.14 buildMissingRollingSchedulesForAsset fills missing intermediate quarters without duplicating nearby payouts', () => {
+    const asset = { id: 'schd-partial', asset_type: 'STOCKS', is_archived: false };
+    const existing = [
+      // Full 2026 quarterly cluster (4 cycles)
+      { id: 'q1', xd_date: '2026-03-20', dpu: 0.25 },
+      { id: 'q2', xd_date: '2026-06-20', dpu: 0.26 },
+      { id: 'q3', xd_date: '2026-09-20', dpu: 0.27 },
+      { id: 'q4', xd_date: '2026-12-20', dpu: 0.28 },
+      // Already has 2027-09-18 (within 20 days of 2027-09-20) and 2027-03-20, missing 2027-06-20!
+      { id: 'f1', xd_date: '2027-03-20', dpu: 0.25 },
+      { id: 'f3', xd_date: '2027-09-18', dpu: 0.27 },
+    ];
+    const refDate = parseLocalDateParts('2026-12-05');
+    const missing = buildMissingRollingSchedulesForAsset(asset, existing, new Set(), refDate);
+
+    // Must NOT skip just because future >= 2 && >= 9 months; MUST fill only 2027-06-20 without duplicating Mar/Sep!
+    assert.deepStrictEqual(missing.map((m) => m.xd_date), ['2027-06-20']);
+    assert.strictEqual(missing[0].dpu, 0.26);
+  });
+
+  runTest('5.15 buildMissingRollingSchedulesForAsset renews CASH MONTHLY/SEMI_ANNUAL schedules without exceeding 1-year horizon', () => {
+    const monthlyCash = { id: 'cash-mo', asset_type: 'CASH', is_archived: false };
+    const existingMonthly = [
+      { id: 'cm1', xd_date: '2026-10-28', dpu: 0.00125 },
+      { id: 'cm2', xd_date: '2026-11-28', dpu: 0.00125 },
+      { id: 'cm3', xd_date: '2026-12-28', dpu: 0.00125 },
+    ];
+    const refDate = parseLocalDateParts('2026-12-05');
+    const missingMo = buildMissingRollingSchedulesForAsset(monthlyCash, existingMonthly, new Set(), refDate);
+    assert.strictEqual(missingMo.length, 11); // Jan 2027 .. Nov 2027 (Dec 2027-12-28 > 2027-12-05)
+    assert.strictEqual(missingMo[0].xd_date, '2027-01-28');
+    assert.strictEqual(missingMo[10].xd_date, '2027-11-28');
+    assert.strictEqual(missingMo[0].dpu, 0.00125);
+  });
+
   // -------------------------------------------------------------
   // SUITE 6: Special Dividend Forward Yield Isolation (Issue 8)
   // -------------------------------------------------------------
@@ -911,6 +967,69 @@ async function main() {
     const firstYearRes = calculateAnnualYoYMetrics([{ payoutYear: 2026, netAmount: 5000 }], 2026);
     assert.strictEqual(firstYearRes.hasPriorYearData, false);
     assert.strictEqual(firstYearRes.priorYearTotal, 0);
+  });
+
+  runTest('6.3 isDividendScheduleReceived & summarizeForecastStatus keep chart header and Month Sheet 100% consistent', () => {
+    const today = parseLocalDateParts('2026-12-05');
+
+    // Scenario A: User forgot to tap Confirm 7 days after payday (is_projected still true, payout 2026-11-28)
+    assert.strictEqual(
+      isDividendScheduleReceived(true, parseLocalDateParts('2026-11-28'), today),
+      true,
+      'Past-due payout must count as Received even if user forgot to press confirm for 7 days'
+    );
+    // Scenario B: Payout on exact today (2026-12-05) -> Received
+    assert.strictEqual(
+      isDividendScheduleReceived(true, parseLocalDateParts('2026-12-05'), today),
+      true
+    );
+    // Scenario C: Future payout not yet confirmed -> Pending
+    assert.strictEqual(
+      isDividendScheduleReceived(true, parseLocalDateParts('2026-12-20'), today),
+      false
+    );
+    // Scenario D: Early manual confirmation before payday -> Received
+    assert.strictEqual(
+      isDividendScheduleReceived(false, parseLocalDateParts('2026-12-20'), today),
+      true
+    );
+
+    // Current month has mixed Received (Dec 1) + Pending (Dec 20), plus Jan received (unconfirmed)
+    const months = [
+      {
+        details: [
+          { netAmount: 1000, isReceived: isDividendScheduleReceived(true, parseLocalDateParts('2026-01-15'), today), isProjected: true },
+        ],
+      },
+      {
+        details: [
+          { netAmount: 500, isReceived: isDividendScheduleReceived(true, parseLocalDateParts('2026-12-01'), today), isProjected: true },
+          { netAmount: 800, isReceived: isDividendScheduleReceived(true, parseLocalDateParts('2026-12-20'), today), isProjected: true },
+        ],
+      },
+    ];
+    const summary = summarizeForecastStatus(months);
+    assert.strictEqual(summary.total, 2300);
+    assert.strictEqual(summary.received, 1500); // 1000 (Jan past) + 500 (Dec 1 past)
+    assert.strictEqual(summary.pending, 800);   // 800 (Dec 20 future)
+  });
+
+  runTest('6.4 Dashboard & Hero Card enforce independent Hero label, clean Rolling labels, exact sheet year, Radar xdDate, and overflow guard', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const heroCode = fs.readFileSync(path.join(__dirname, '../src/components/HeroNetWorthCard.tsx'), 'utf8');
+    const dashCode = fs.readFileSync(path.join(__dirname, '../src/screens/Dashboard.tsx'), 'utf8');
+
+    // 1. HeroNetWorthCard label must not switch to inflowDiv/inflowInt when chart filter changes
+    assert.ok(!heroCode.includes("t('hero.inflowDiv')"), 'Hero card label must stay independent from chart filter');
+    assert.ok(!heroCode.includes("t('hero.inflowInt')"), 'Hero card label must stay independent from chart filter');
+
+    // 2. Dashboard Rolling 12M & Month Sheet
+    assert.ok(dashCode.includes('yearBoundaryLabel'), 'Rolling 12M must render year transition marker separately to prevent month overlap');
+    assert.ok(dashCode.includes('`${activeMonthData.monthName} ${activeMonthData.year}`'), 'Month Detail Sheet must use bucket year, not currentYear');
+    assert.ok(dashCode.includes('xdDate: item.xdDate || item.dateStr'), 'Payday Radar must preserve real xdDate for AdjustDividendModal');
+    assert.ok(dashCode.includes('rollingOverflowCandidates'), 'Rolling horizon must catch annual stocks whose Nov XD pays in Dec');
+    assert.ok(dashCode.includes('setDividendSchedules([...schedulesData])'), 'Auto-lock must refresh dashboard schedules immediately');
   });
 
   // -------------------------------------------------------------

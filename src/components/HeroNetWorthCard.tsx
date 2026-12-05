@@ -126,11 +126,7 @@ export const HeroNetWorthCard: React.FC<HeroNetWorthCardProps> = React.memo(({
             <View style={styles.dividendHeaderLabelRow}>
               <Ionicons name="cash-outline" size={13} color={colors.accent} />
               <CalmText variant="monoRegular" size={10} color={colors.projected} numberOfLines={1}>
-                {inflowFilter === 'ALL'
-                  ? t('hero.inflowAll')
-                  : inflowFilter === 'DIVIDENDS'
-                  ? t('hero.inflowDiv')
-                  : t('hero.inflowInt')}
+                {t('hero.inflowAll')}
               </CalmText>
             </View>
             <CalmText

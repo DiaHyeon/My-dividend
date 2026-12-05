@@ -41,9 +41,9 @@ import { consolidateDuplicateAssets } from '../services/assetConsolidationServic
 import { usePrivacyMode } from '../services/privacyService';
 import { ensureAuthenticated, signOut } from '../services/authService';
 import { getTimeGreeting, getUserDisplayName } from '../services/userService';
-import { syncDailyPricesIfNeeded, autoLockPastForeignDividendRates } from '../services/priceSyncService';
+import { syncDailyPricesIfNeeded, autoLockPastForeignDividendRates, rollExpiredDividendSchedulesIfNeeded } from '../services/priceSyncService';
 import { cleanOrphanedReminders, syncAllUpcomingXdReminders, checkAndPromptNotificationPermission } from '../services/notificationService';
-import { calculatePortfolioReturns, calculateAnnualYoYMetrics, resolveScheduleEligiblePosition, AnnualYoYInput } from '../services/returnService';
+import { calculatePortfolioReturns, calculateAnnualYoYMetrics, resolveScheduleEligiblePosition, isDividendScheduleReceived, summarizeForecastStatus, AnnualYoYInput } from '../services/returnService';
 import { getCachedPortfolio, savePortfolioCache, notifyOffline } from '../services/portfolioCacheService';
 import { getLocalDateString, parseLocalDateParts, estimatePayoutDate, computeLearnedPayoutLag } from '../utils/dateUtils';
 import { portfolioEvents } from '../services/eventService';
@@ -52,6 +52,8 @@ import { recordDailyPortfolioSnapshot } from '../services/benchmarkService';
 interface MonthlyPayoutItem {
   monthIndex: number;
   monthName: string;
+  year: number;
+  yearBoundaryLabel?: string;
   amount: number;
   isPast?: boolean;
   isCurrent?: boolean;
@@ -68,6 +70,7 @@ interface MonthlyPayoutItem {
     isInterest: boolean;
     taxRate: number;
     isProjected: boolean;
+    isReceived: boolean;
     isSpecial?: boolean;
     daysInfo?: string;
     isPartialCycle?: boolean;
@@ -238,7 +241,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
       let loadedAssets = ((summaryData as AssetSummary[]) || []).filter((a) => !a.is_archived);
 
-      // 1.1 Sync daily prices if new day or forced by pull-to-refresh
+      // 1.1 Sync daily prices if new day or forced by pull-to-refresh; also ensure 12M rolling schedules exist
       if (loadedAssets.length > 0) {
         try {
           const pricesUpdated = await syncDailyPricesIfNeeded(loadedAssets, forceSync, 'DASHBOARD');
@@ -250,6 +253,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
             if (!refreshedErr && refreshedSummary) {
               loadedAssets = ((refreshedSummary as AssetSummary[]) || []).filter((a) => !a.is_archived);
             }
+          } else {
+            await rollExpiredDividendSchedulesIfNeeded(loadedAssets);
           }
         } catch (syncErr) {
           console.warn('Sync prices failed, continuing with loaded assets:', syncErr);
@@ -359,9 +364,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
       setCurrencyMap(currencies);
       setSpecialScheduleIds(specialIds);
 
-      // Auto-lock past foreign dividend schedules if any reached payday
+      // Auto-lock past foreign dividend schedules if any reached payday and reflect immediately in UI & cache
       if (loadedAssets.length > 0 && schedulesData.length > 0 && rate > 0) {
-        autoLockPastForeignDividendRates(loadedAssets, schedulesData, rate).catch(() => {});
+        const lockedCount = await autoLockPastForeignDividendRates(loadedAssets, schedulesData, rate).catch(() => 0);
+        if (lockedCount > 0) {
+          setDividendSchedules([...schedulesData]);
+        }
       }
 
       // Save fresh snapshot into local cache for offline viewing
@@ -532,10 +540,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const monthlyForecasts: MonthlyPayoutItem[] = [];
   const forecastMonthKeyToIndex = new Map<string, number>();
 
+  const todayKey = getLocalDateString(today);
+  const oneYearAheadDate = new Date(today);
+  oneYearAheadDate.setFullYear(today.getFullYear() + 1);
+  const oneYearAheadKey = getLocalDateString(oneYearAheadDate);
+
   for (let i = 0; i < 12; i++) {
     let bYear: number;
     let bMonth: number;
     let displayName: string;
+    let yearBoundaryLabel: string | undefined;
     let isPast = false;
     let isCurrent = false;
 
@@ -543,8 +557,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
       const bucketDate = new Date(currentYear, currentCalMonth + i, 1);
       bYear = bucketDate.getFullYear();
       bMonth = bucketDate.getMonth();
-      const baseName = MONTH_NAMES[bMonth];
-      displayName = bYear !== currentYear ? `${baseName} '${String(bYear).slice(-2)}` : baseName;
+      // ใช้ชื่อเดือนสั้นอย่างเดียวบนแกน X เพื่อไม่ให้ตัวอักษรชนกัน และติดป้ายปีเฉพาะเดือน ม.ค. ที่ข้ามปี
+      displayName = MONTH_NAMES[bMonth];
+      if (bYear !== currentYear && bMonth === 0 && i > 0) {
+        yearBoundaryLabel = `'${String(bYear).slice(-2)}`;
+      }
       isCurrent = i === 0;
       isPast = false;
     } else {
@@ -564,6 +581,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
     monthlyForecasts.push({
       monthIndex: i,
       monthName: displayName,
+      year: bYear,
+      yearBoundaryLabel,
       amount: 0,
       isPast,
       isCurrent,
@@ -579,6 +598,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
     CASH: 0,
   };
   const annualInflowByAsset: Record<string, number> = {};
+  const assetsWithRollingPayout = new Set<string>();
+  const rollingOverflowCandidates: {
+    assetId: string;
+    assetType: AssetType;
+    netDividend: number;
+    isSpecialItem: boolean;
+  }[] = [];
 
   // Upcoming Paydays Radar & Annual Dividend Tracking
   const yoyInputs: AnnualYoYInput[] = [];
@@ -700,16 +726,30 @@ export const Dashboard: React.FC<DashboardProps> = ({
     }
 
     const payoutMonthKey = `${payoutDateObj.getFullYear()}-${String(payoutDateObj.getMonth() + 1).padStart(2, '0')}`;
+    const itemIsReceived = isDividendScheduleReceived(schedule.is_projected, payoutDateObj, today);
 
     // 2. Rolling 12-Month Inflow for Portfolio Hero Net Worth & Category Cards (Strict XD Cutoff)
     const rollingIndex = rollingMonthKeyToIndex.get(payoutMonthKey);
     if (rollingIndex !== undefined) {
+      assetsWithRollingPayout.add(parentAsset.id);
       annualInflowByCategory[parentAsset.asset_type] += netDividend;
       annualInflowByAsset[parentAsset.id] = (annualInflowByAsset[parentAsset.id] || 0) + netDividend;
       projectedAnnualNetDividend += netDividend;
       if (!isSpecialItem) {
         projectedAnnualRegularNetDividend += netDividend;
       }
+    } else if (
+      schedule.xd_date >= todayKey &&
+      schedule.xd_date <= oneYearAheadKey &&
+      payoutDateObj.getTime() > today.getTime()
+    ) {
+      // เผื่อหุ้นจ่ายปีละครั้งที่วัน XD อยู่ใน 365 วันข้างหน้า แต่วันจ่ายเงิน (+14/+20 วัน) ล้นไปเดือนที่ 13
+      rollingOverflowCandidates.push({
+        assetId: parentAsset.id,
+        assetType: parentAsset.asset_type,
+        netDividend,
+        isSpecialItem,
+      });
     }
 
     // 3. Active Cashflow Forecast Chart Data (Selected Calendar Year Jan-Dec or Rolling 12M)
@@ -735,6 +775,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           isInterest: isCashAsset,
           taxRate,
           isProjected: schedule.is_projected !== false,
+          isReceived: itemIsReceived,
           isSpecial: isSpecialItem,
           daysInfo,
           isPartialCycle,
@@ -753,6 +794,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           symbol: parentAsset.symbol,
           assetType: parentAsset.asset_type,
           dateStr: schedule.xd_date,
+          xdDate: schedule.xd_date,
           diffDays: diffXd,
           amount: netDividend,
           isInterest: isCashAsset,
@@ -780,6 +822,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         symbol: parentAsset.symbol,
         assetType: parentAsset.asset_type,
         dateStr: schedule.payment_date || getLocalDateString(payoutDateObj),
+        xdDate: schedule.xd_date,
         diffDays: diffPay,
         amount: netDividend,
         isInterest: isCashAsset,
@@ -802,6 +845,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
       };
     }
   });
+
+  // นับรวมหุ้น/กองทุนที่ไม่มีงวดจ่ายใน 12 ช่องเดือนปฏิทิน แต่วัน XD อยู่ใน 365 วันข้างหน้าแล้ววันจ่ายล้นไปต้นเดือนที่ 13
+  for (const cand of rollingOverflowCandidates) {
+    if (assetsWithRollingPayout.has(cand.assetId)) continue;
+    assetsWithRollingPayout.add(cand.assetId);
+    annualInflowByCategory[cand.assetType] += cand.netDividend;
+    annualInflowByAsset[cand.assetId] = (annualInflowByAsset[cand.assetId] || 0) + cand.netDividend;
+    projectedAnnualNetDividend += cand.netDividend;
+    if (!cand.isSpecialItem) {
+      projectedAnnualRegularNetDividend += cand.netDividend;
+    }
+  }
 
   upcomingList.sort((a, b) => a.diffDays - b.diffDays);
 
@@ -878,14 +933,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
   // Max value for bar chart normalization
   const maxMonthlyAmount = Math.max(...monthlyForecasts.map((m) => m.amount), 1);
 
-  // Selected Forecast Year Summary Metrics
-  const forecastYearTotal = monthlyForecasts.reduce((sum, m) => sum + m.amount, 0);
-  const forecastYearReceived = monthlyForecasts
-    .filter((m) => m.isPast)
-    .reduce((sum, m) => sum + m.amount, 0);
-  const forecastYearPending = monthlyForecasts
-    .filter((m) => !m.isPast)
-    .reduce((sum, m) => sum + m.amount, 0);
+  // Selected Forecast Year Summary Metrics (แยกตามสถานะจริงของแต่ละรายการ ให้ตรงกับ Sheet รายเดือน)
+  const forecastSummary = summarizeForecastStatus(monthlyForecasts);
+  const forecastYearTotal = forecastSummary.total;
+  const forecastYearReceived = forecastSummary.received;
+  const forecastYearPending = forecastSummary.pending;
   const forecastMonthlyAvg = forecastYearTotal / 12;
 
   // Current month index (0 = Jan, 11 = Dec)
@@ -947,8 +999,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         {/* 2. Category Cards: Stocks, Funds, Cash/Savings */}
         <View style={styles.sectionHeader}>
-          <View>
-            <CalmText variant="bodyBold" size={17} color={colors.ink}>{t('dashboard.sectionAllocationTitle')}</CalmText>
+          <View style={styles.sectionHeaderLeft}>
+            <CalmText variant="bodyBold" size={16} color={colors.ink}>{t('dashboard.sectionAllocationTitle')}</CalmText>
             <CalmText variant="monoRegular" size={12} color={colors.muted} style={{ marginTop: 2 }}>{t('dashboard.sectionAllocationSub')}</CalmText>
           </View>
           {onNavigateToPortfolio && (
@@ -988,7 +1040,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <View style={[styles.categoryIconCircle, { backgroundColor: catChartColor }]}>
                       <Ionicons name={cat.icon} size={14} color={colors.ink} />
                     </View>
-                    <CalmText variant="bodyBold" size={13} color={colors.ink} numberOfLines={1}>{cat.label}</CalmText>
+                    <CalmText variant="bodyBold" size={13} color={colors.ink} numberOfLines={1} style={{ flexShrink: 1 }}>{cat.label}</CalmText>
                     <CalmText variant="monoRegular" size={11} color={colors.muted}>({cat.count})</CalmText>
                   </View>
                   <View style={styles.categoryHeaderRightRow}>
@@ -1052,8 +1104,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         {/* 3. Dividend & Interest Forecast Chart: Monthly Bar Chart (Jan - Dec) */}
         <View style={styles.sectionHeader}>
-          <View>
-            <CalmText variant="bodyBold" size={17} color={colors.ink}>
+          <View style={styles.sectionHeaderLeft}>
+            <CalmText variant="bodyBold" size={16} color={colors.ink}>
               {inflowFilter === 'ALL'
                 ? t('dashboard.sectionForecastAll')
                 : inflowFilter === 'DIVIDENDS'
@@ -1082,7 +1134,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               dpu: item.dpu || 0,
               shares: item.shares || 0,
               netAmount: item.amount,
-              xdDate: item.dateStr,
+              xdDate: item.xdDate || item.dateStr,
               isInterest: item.isInterest,
               currency: item.isInterest ? 'THB' : (item.currency || 'THB'),
               taxRate: item.taxRate || 0,
@@ -1367,6 +1419,42 @@ export const Dashboard: React.FC<DashboardProps> = ({
                             </SvgText>
                           )}
 
+                          {/* Year Boundary Marker for Rolling 12M (shown cleanly above the baseline/bars without touching month labels) */}
+                          {item.yearBoundaryLabel && (
+                            <G>
+                              <Line
+                                x1={colX - 4.5}
+                                x2={colX - 4.5}
+                                y1={6}
+                                y2={190}
+                                stroke={colors.shadow}
+                                strokeWidth="1.2"
+                                strokeDasharray="3, 3"
+                              />
+                              <Rect
+                                x={colX - 2}
+                                y={4}
+                                width={24}
+                                height={15}
+                                rx={7.5}
+                                fill={colors.track}
+                                stroke={colors.ink}
+                                strokeWidth="1.2"
+                              />
+                              <SvgText
+                                x={colX + 10}
+                                y={14.5}
+                                textAnchor="middle"
+                                fill={colors.ink}
+                                fontFamily={fonts.mono}
+                                fontSize={8.5}
+                                fontWeight="700"
+                              >
+                                {item.yearBoundaryLabel}
+                              </SvgText>
+                            </G>
+                          )}
+
                           {/* Month Name below baseline */}
                           <SvgText
                             x={colCenter}
@@ -1374,7 +1462,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                             textAnchor="middle"
                             fill={colors.ink}
                             fontFamily={isCurrent || isSelected ? fonts.thaiBold : fonts.thai}
-                            fontSize={11}
+                            fontSize={10.5}
                             fontWeight={isCurrent || isSelected ? '700' : '500'}
                           >
                             {item.monthName}
@@ -1482,7 +1570,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <CalmText variant="mono" size={12} color={colors.ink}>
               {t('dashboard.goalPercentDone', { percent: goalProgressPercent.toFixed(1) })}
             </CalmText>
-            <CalmText variant="monoRegular" size={12} color={colors.muted} numberOfLines={1} ellipsizeMode="tail">
+            <CalmText
+              variant="monoRegular"
+              size={12}
+              color={colors.muted}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              style={{ flexShrink: 1, textAlign: 'right' }}
+            >
               {goalProgressPercent >= 100
                 ? t('dashboard.goalReached')
                 : t('dashboard.goalRemaining', { amount: formatMoney(goalRemaining, 0) })}
@@ -1760,7 +1855,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         <SheetFrame
           title={
             activeMonthData
-              ? `${activeMonthData.monthName} ${selectedYear === 'ROLLING' ? new Date().getFullYear() : selectedYear}`
+              ? `${activeMonthData.monthName} ${activeMonthData.year}`
               : ''
           }
           onClose={() => setSelectedMonth(null)}
@@ -1781,10 +1876,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <CalmText variant="monoRegular" size={11} color={colors.ink}>
                   {(() => {
                     const received = activeMonthData.details
-                      .filter((d) => d.isProjected === false)
+                      .filter((d) => d.isReceived)
                       .reduce((sum, d) => sum + d.netAmount, 0);
                     const pending = activeMonthData.details
-                      .filter((d) => d.isProjected !== false)
+                      .filter((d) => !d.isReceived)
                       .reduce((sum, d) => sum + d.netAmount, 0);
                     if (received > 0 && pending > 0) {
                       return t('dashboard.monthSheetRecAndPend', { received: formatMoney(received), pending: formatMoney(pending) });
@@ -1838,7 +1933,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           {d.isSpecial && (
                             <Pill kind="dashed" size="sm" label={t('dashboard.tagSpecial')} />
                           )}
-                          {d.isProjected === false ? (
+                          {d.isReceived ? (
                             <Pill kind="ink" size="sm" label={t('dashboard.tagReceived')} />
                           ) : (
                             <Pill kind="outline" size="sm" label={t('dashboard.tagPending')} />
@@ -2051,9 +2146,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 12,
     marginBottom: 12,
-    marginTop: 6,
+    marginTop: 22,
     paddingHorizontal: 4,
+  },
+  sectionHeaderLeft: {
+    flex: 1,
+    flexShrink: 1,
   },
   sectionTitle: {
     fontSize: 17,
@@ -2089,6 +2189,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
     marginBottom: 4,
   },
   categoryHeaderLeft: {
@@ -2167,6 +2268,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 10,
     marginBottom: 12,
   },
   chartHeaderLeft: {
@@ -2418,6 +2520,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
     marginBottom: 12,
   },
   filterDropdownBtn: {},
@@ -2589,6 +2692,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
   topAssetRightSub: {
     flexDirection: 'row',

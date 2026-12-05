@@ -80,7 +80,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
     - **Row 1**: Category icon (24px) + title + count `(X)` + P/L badge + Allocation % + subtle `chevron-forward` tap indicator (tap to open Segment breakdown modal).
     - **Row 2**: Total market value (left) + annual inflow & YoC/Yield (right).
     - **Row 3**: Slim 3px colored progress bar.
-    - **Quick Portfolio Navigation**: Section header includes `ดูพอร์ตเต็ม →` button for immediate transition to the `Portfolio` tab.
+    - **Quick Portfolio Navigation & Bilingual Header Spacing**: Section headers enforce `22px` top clearance below card hard shadows (`HeroNetWorthCard` 6px shadow) with `flex: 1, flexShrink: 1` title wrapping alongside `flexShrink: 0` `Pill` buttons (`ดูพอร์ตเต็ม →` / `Full Portfolio →`, `XD Cutoff`) for collision-free TH/EN layout.
 
 ---
 
@@ -90,11 +90,12 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
   - **Left**: Minimalist Dropdown button (`[ 🪙 ทั้งหมด ▾ ]` / `[ 📈 เฉพาะปันผล ▾ ]` / `[ 💵 เฉพาะดอกเบี้ย ▾ ]`) with bottom sheet modal picker and checkmarks.
   - **Right**: Compact Year Selector pill with prev/next arrows (`[ ‹ ]  ปี 2026 (ปีนี้)  [ › ]`) and tap-to-pick modal.
 - **Cross-Year Collision & Double-Counting Elimination**: Each monthly bar maps strictly to a unique year-month key (`payoutMonthKey = YYYY-MM`), ensuring dividend distributions occurring in the same named month across different years never collide or inflate.
-- **Status-Differentiated Bar Chart (ข้อ 3 แบบ A)**:
-  - **Received Months (รับแล้ว)**: Deep emerald solid fill (`#059669`) for past months with actual payouts.
-  - **Current Month (เดือนปัจจุบัน)**: Emerald glowing track with border (`#059669`), rounded pill label, and `▲ Now` badge.
-  - **Projected Months (รอรับ/คาดการณ์)**: Soft mint emerald fill (`#6EE7B7`) for upcoming future projections.
-  - **Header Metrics**: Displays full year total, monthly average (`เฉลี่ย ฿XX,XXX/ด.`), and separate breakdown of `รับแล้ว ฿XX,XXX` • `รอรับ ฿XX,XXX` for the active year.
+- **Status-Differentiated Bar Chart & Item-Level Received Parity**:
+  - **Received Months (รับแล้ว)**: Deep emerald solid fill for past months with payouts.
+  - **Current Month (เดือนปัจจุบัน)**: Accent mint bar inside track rail with `▲ Now` badge; Rolling 12M marks the January cross-year boundary cleanly above the chart (`'27`) without overlapping 27px month columns, and the Month Detail Sheet displays the bucket's exact `monthName year`.
+  - **Projected Months (รอรับ/คาดการณ์)**: Soft dashed mint fill for upcoming future projections.
+  - **Unified Received vs. Pending Criteria (`isDividendScheduleReceived`, `summarizeForecastStatus`)**: Treats each payout consistently as **Received** when manually confirmed (`is_projected === false`) OR once payday has arrived/passed (`payoutDate <= today`), keeping chart header totals (`รับแล้ว` • `รอรับ`), Rolling 12M, and inside-sheet item pills 100% synchronized.
+  - **Rolling 12M Annual Overflow Inclusion**: Captures active annual assets whose XD date falls within 365 days ahead even when estimated payday shifts into month `+12` (when no other payout landed inside the 12 calendar buckets).
 - **Net Dividend Formula**:
   $$\text{Net Inflow} = \text{Shares} \times \text{DPU} \times (1 - \text{tax\_rate})$$
   Taxes are calculated per asset (Thai stocks default to 10% `0.1000`, US stocks default to 15% `0.1500` under W-8BEN, Thai bank interest defaults to 0% or 15%, or custom user overrides).
@@ -132,7 +133,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
   - Persists `received_fx_rate` as `NUMERIC(15, 4)` in `dividend_schedules` when a foreign dividend is confirmed or reaches payday.
   - Eliminates live exchange rate fluctuations for past realized cashflow, ensuring lifetime cumulative dividends remain permanent and stable.
 - **Payday Auto-Lock for Passive Investors (`autoLockPastForeignDividendRates`)**:
-  - Automatically locks `received_fx_rate` using the day's exchange rate and sets `is_projected: false` during daily price sync and dashboard load when `payment_date <= today`.
+  - Automatically locks `received_fx_rate` using the day's exchange rate and sets `is_projected: false` during daily price sync and dashboard load when `payment_date <= today`, updating React state immediately when locks occur (`lockedCount > 0`) without requiring a manual refresh.
   - Guarantees authentic past cashflow retention without requiring manual confirmation clicks, while preserving full manual adjustment capabilities via `AdjustDividendModal.tsx`.
 - **Adaptive Learned Payday Lag (`computeLearnedPayoutLag`)**:
   - Calculates asset-specific median lag between `xd_date` and `payment_date` (filtered to 5–45 days) from historical schedules.
@@ -154,7 +155,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
   - Upcoming Payday Radar displays foreign dividend amounts in native USD alongside estimated converted THB: `$USD (~฿THB)` (e.g. `$0.46 (~฿15.66)`), completely eliminating denomination ambiguity for global dividend investors.
   - One-click payday confirmation alerts (`handleConfirmPayment`) similarly display both native USD and estimated THB amounts.
 - **Automated Regression & Security Test Suite**:
-  - Automated unit, integration, and penetration test suite maintained in `scripts/test_dividend_logic.js` and `scripts/test_security_hardening.js` runnable via `npm test`, covering 58 test cases across date math, learned lag, fund cadence, uneven payout cycles, YoY comparison, stock splits, cash accrual, cutoff fallbacks, CSV formula sanitization roundtrips, forged JWT signature detection, and master fund catalog RLS tampering protection.
+  - Automated unit, integration, and penetration test suite maintained in `scripts/test_dividend_logic.js` and `scripts/test_security_hardening.js` runnable via `npm test`, covering 63 test cases across date math, learned lag, fund cadence, uneven payout cycles, multi-year schedule rolling, YoY comparison, forecast status parity, stock splits, cash accrual, cutoff fallbacks, CSV formula sanitization roundtrips, forged JWT signature detection, and master fund catalog RLS tampering protection.
 
 ---
 
@@ -474,8 +475,9 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
   - Persisted in AsyncStorage (`@my_dividend_privacy_mode`) and broadcasted via `privacyService.ts`.
   - Masks monetary values (`฿••••••`), deposit principals, and shares/units held (`•••• หุ้น` / `•••• หน่วย`) across all screens (Overview, Portfolio, Holdings, CategoryBreakdownModal, and Transaction History) to eliminate indirect net worth estimation via share counts, while keeping percentage and Yield on Cost ratios visible.
   - Interactive eye toggle buttons are consistently placed across Overview, Portfolio, and Holdings headers.
-- **Upcoming Payday Radar**:
-  - 30-day forward horizon radar banner positioned above the 12-month chart, tracking upcoming ex-dividend or payment events with distinct `[ วัน XD ]` and `[ เงินเข้า ]` badges, countdowns, and 1-click payment confirmation.
+  - Hero card displays total portfolio expected annual cashflow independently from the 12-month chart's category dropdown (`inflowFilter`), keeping total inflow metrics (`กระแสเงินสดรับคาดการณ์/ปี`), `Yield`, and `YoC` unaffected when filtering the chart below.
+  - **Upcoming Payday Radar**:
+    - 30-day forward horizon radar banner positioned above the 12-month chart, tracking upcoming ex-dividend dates and payment events with distinct `[ วัน XD ]` and `[ เงินเข้า ]` badges (retaining each item's real `xdDate` when opening `AdjustDividendModal`), countdowns, and 1-click payment confirmation.
 - **Minimal Passive Income Goal Card**:
   - Tracks monthly passive income progress against target levels (Level 1: Coffee ฿1,000, Level 2: Utilities ฿3,000, Level 3: Living ฿10,000, Level 4: Lean FIRE ฿30,000, or Custom).
   - Elegant progress bar with remaining shortfall calculator, managed via `GoalSettingsModal.tsx`.
@@ -694,7 +696,7 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
   - `services/assetConsolidationService.ts`: Position accumulation, duplicate asset consolidation, and schedule deduplication service
   - `services/benchmarkService.ts`: Portfolio cumulative return, alpha calculation, market benchmark comparison service (SET, S&P 500, NASDAQ) with Once-a-Day Caching, and daily portfolio snapshot trajectory plotting
   - `services/historyService.ts`: 7-day historical closing price caching service with Once-a-Day EOD cache and on-demand refresh
-  - `services/priceSyncService.ts`: Automated daily market price and NAV synchronization service updating Supabase database with Same-Month Next-Year (+1 Year Roll) schedule generation and trailing 365-day frequency guards
+  - `services/priceSyncService.ts`: Automated daily market price and NAV synchronization service updating Supabase database with multi-year Same-Month (+1 Year Roll) forward schedule generation (`buildMissingRollingSchedulesForAsset`), missing-cycle filling, and immediate FX auto-lock state sync
   - `services/proxyClient.ts`: Centralized client helper for securely invoking the stock-proxy Supabase Edge Function with automatic authentication headers and timeout control
   - `services/splitService.ts`: Automated stock split detection, market event fetching, and 1-click share & cost adjustments engine with Supabase Cloud persistence (`assets.last_split_date`)
   - `services/returnService.ts`: Realized dividend income calculation and Total Return engine (Capital Gain + Dividends), permanently preserving received dividends from archived/liquidated holdings
@@ -702,9 +704,9 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
   - `utils/dateUtils.ts`: Timezone-safe local date formatting and manipulation utilities preventing 1-day drift
 - `scripts/`
   - `patch-expo-notifications.js`: Patch script resolving Expo Go Android notification crashes
-  - `test_dividend_logic.js`: Comprehensive automated unit & integration test suite (58 test cases) runnable via `npm test`
+  - `test_dividend_logic.js`: Comprehensive automated unit & integration test suite (63 test cases) runnable via `npm test`
   - `test_security_hardening.js`: Automated security hardening and penetration test suite (27 test cases) verifying auth guards, catalog write revocation, sliding window rate limits, cooldowns, and velocity guards
-  - `test_performance_scenarios.js`: Scenario-based portfolio simulation runner (17 test cases across 8 scenarios) validating inception scaling, timeline axis generation, timeframe Baht/percentage harmony, alpha formatting, cash exclusion, drawing from zero for 3M/6M/1Y, and negative territory/bear market scale dynamics (total 102 automated tests across suites)
+  - `test_performance_scenarios.js`: Scenario-based portfolio simulation runner (17 test cases across 8 scenarios) validating inception scaling, timeline axis generation, timeframe Baht/percentage harmony, alpha formatting, cash exclusion, drawing from zero for 3M/6M/1Y, and negative territory/bear market scale dynamics (total 107 automated tests across suites)
 - `supabase/migrations/`
   - `005_unified_schema_update.sql`: Idempotent migration script adding sector, currency, exchange_rate, and is_special columns
   - `006_thai_funds_catalog.sql`: Master catalog table for 5,790+ registered Thai mutual funds with multi-column B-Tree indexes and public read access

@@ -6,7 +6,7 @@ import { fetchStockPrice } from './stockService';
 import { fetchFundNav } from './fundService';
 import { getAssetCurrency, getCachedExchangeRate, resolveIsUSStock } from './currencyService';
 import { clear7DayHistoryCache } from './historyService';
-import { getLocalDateString, estimatePayoutDate, computeLearnedPayoutLag } from '../utils/dateUtils';
+import { getLocalDateString, parseLocalDateParts, estimatePayoutDate, computeLearnedPayoutLag } from '../utils/dateUtils';
 import { detectCashFrequency } from './taxService';
 import { getSpecialScheduleIds } from '../components/AdjustDividendModal';
 import { portfolioEvents, PortfolioEventSource } from './eventService';
@@ -45,6 +45,196 @@ export async function hasSyncedToday(): Promise<boolean> {
   }
 }
 
+export interface RollingScheduleCandidate {
+  asset_id: string;
+  dpu: number;
+  xd_date: string;
+  is_projected: boolean;
+}
+
+/**
+ * คำนวณรอบปันผล/ดอกเบี้ย 12 เดือนข้างหน้าที่ขาดหายสำหรับสินทรัพย์ 1 ตัว (Exported for unit testing)
+ * - รองรับกรณีตารางเก่าใน DB ค้างอยู่เกิน 1 ปี (Roll วนทีละ +12 เดือนจนถึงช่วง 12 เดือนข้างหน้า)
+ * - เติมรอบปกติที่ขาดระหว่างทางสำหรับหุ้นจ่ายหลายงวดต่อปี โดยไม่สร้างซ้ำในเดือน/ช่วง 20 วันเดียวกัน
+ */
+export function buildMissingRollingSchedulesForAsset(
+  asset: Pick<AssetSummary, 'id' | 'asset_type' | 'is_archived'>,
+  existingList: { id?: string; xd_date: string; dpu?: number | null; is_special?: boolean | null }[],
+  specialIds: Set<string> = new Set(),
+  referenceDate: Date = new Date()
+): RollingScheduleCandidate[] {
+  if (!asset?.id || asset.is_archived) return [];
+
+  const today = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate()
+  );
+  const todayKey = getLocalDateString(today);
+  const oneYearAhead = new Date(today);
+  oneYearAhead.setFullYear(today.getFullYear() + 1);
+  const oneYearAheadKey = getLocalDateString(oneYearAhead);
+  const nineMonthsAheadTime = new Date(today.getFullYear(), today.getMonth() + 9, 1).getTime();
+
+  const isSpecialSched = (s: any) => Boolean(s?.is_special) || (s?.id ? specialIds.has(s.id) : false);
+  const sortedList = [...existingList].sort((a, b) => (a.xd_date || '').localeCompare(b.xd_date || ''));
+  const regularList = sortedList.filter((s) => Number(s.dpu) > 0 && !isSpecialSched(s));
+
+  const futureRegular = regularList.filter((s) => s.xd_date >= todayKey && s.xd_date <= oneYearAheadKey);
+  const pastRegular = regularList.filter((s) => s.xd_date <= todayKey);
+
+  // ยึดชุดรอบปกติล่าสุดจากประวัติที่ผ่านมาแล้ว (pastRegular) เป็นหลัก เพื่อไม่ให้รอบอนาคตที่มีอยู่บางส่วนมาบดบังไตรมาสที่ขาดหาย
+  const anchorRecord =
+    pastRegular.length > 0
+      ? pastRegular[pastRegular.length - 1]
+      : regularList[regularList.length - 1];
+  const anchorCutoff = anchorRecord
+    ? (() => {
+        const d = parseLocalDateParts(anchorRecord.xd_date) || new Date(today);
+        d.setDate(d.getDate() - 350);
+        return getLocalDateString(d);
+      })()
+    : '';
+  const recentCluster = anchorRecord
+    ? regularList.filter((s) => s.xd_date >= anchorCutoff && s.xd_date <= anchorRecord.xd_date)
+    : [];
+  const latestExisting = regularList[regularList.length - 1];
+
+  // สำหรับ CASH หรือกรณีมีตารางครบ 12 เดือนข้างหน้าแล้ว สามารถข้ามได้ทันที
+  if (asset.asset_type === 'CASH') {
+    const hasCashLate = futureRegular.some((s) => {
+      const d = parseLocalDateParts(s.xd_date);
+      return d ? d.getTime() >= nineMonthsAheadTime : false;
+    });
+    const cashFreq = detectCashFrequency(sortedList.map((s) => s.xd_date));
+    const expectedCash = cashFreq === 'MONTHLY' ? 12 : cashFreq === 'SEMI_ANNUAL' ? 2 : 1;
+    if (hasCashLate && futureRegular.length >= expectedCash) {
+      return [];
+    }
+  }
+
+  const newItems: RollingScheduleCandidate[] = [];
+  const existingDates = new Set(sortedList.map((s) => s.xd_date));
+  const coveredTimestamps: number[] = regularList
+    .filter((s) => s.xd_date >= todayKey)
+    .map((s) => parseLocalDateParts(s.xd_date)?.getTime() || 0)
+    .filter((t) => t > 0);
+
+  const hasConflictNearby = (dateStr: string): boolean => {
+    if (existingDates.has(dateStr)) return true;
+    const t = parseLocalDateParts(dateStr)?.getTime();
+    if (!t) return false;
+    return coveredTimestamps.some((ct) => Math.abs(ct - t) < 20 * 86400000);
+  };
+
+  if (asset.asset_type === 'CASH') {
+    const cashFreq = detectCashFrequency(sortedList.map((s) => s.xd_date));
+    const divisor = cashFreq === 'MONTHLY' ? 12 : cashFreq === 'SEMI_ANNUAL' ? 2 : 1;
+    const currentYear = today.getFullYear();
+    const candidateDates: string[] = [];
+
+    if (cashFreq === 'MONTHLY') {
+      for (const yr of [currentYear, currentYear + 1]) {
+        for (let m = 0; m < 12; m++) {
+          candidateDates.push(`${yr}-${String(m + 1).padStart(2, '0')}-28`);
+        }
+      }
+    } else if (cashFreq === 'SEMI_ANNUAL') {
+      for (const yr of [currentYear, currentYear + 1]) {
+        candidateDates.push(`${yr}-06-30`, `${yr}-12-31`);
+      }
+    } else {
+      for (const yr of [currentYear, currentYear + 1]) {
+        candidateDates.push(`${yr}-12-31`);
+      }
+    }
+
+    const validCashScheds = sortedList.filter((s) => Number(s.dpu) > 0);
+    const prevSched = validCashScheds[validCashScheds.length - 1];
+    const defaultAnnualRate = 0.015;
+    const dpuToUse = prevSched
+      ? Number(prevSched.dpu)
+      : Number((defaultAnnualRate / divisor).toFixed(6));
+
+    for (const cDate of candidateDates) {
+      if (cDate >= todayKey && cDate <= oneYearAheadKey && !existingDates.has(cDate)) {
+        newItems.push({
+          asset_id: asset.id,
+          dpu: dpuToUse,
+          xd_date: cDate,
+          is_projected: true,
+        });
+        existingDates.add(cDate);
+      }
+    }
+    return newItems;
+  }
+
+  // สำหรับ STOCKS และ FUNDS
+  if (regularList.length === 0) return [];
+  const latestDpu = Number(latestExisting.dpu);
+
+  // กลยุทธ์ที่ 1 (Multi-Year Same-Month Roll):
+  // ดึงรอบปกติจากชุด 13 เดือนล่าสุดของข้อมูลที่มีอยู่ แล้ว Roll ทีละ +12 เดือนจนเข้ามาอยู่ใน [todayKey, oneYearAheadKey]
+  let generatedAny = false;
+  for (const seedSched of recentCluster) {
+    let rolledDate = addMonthsSafe(seedSched.xd_date, 12);
+    let yearGuard = 0;
+    while (rolledDate < todayKey && yearGuard < 10) {
+      yearGuard++;
+      rolledDate = addMonthsSafe(rolledDate, 12);
+    }
+
+    if (rolledDate >= todayKey && rolledDate <= oneYearAheadKey && !hasConflictNearby(rolledDate)) {
+      newItems.push({
+        asset_id: asset.id,
+        dpu: Number(seedSched.dpu) > 0 ? Number(seedSched.dpu) : latestDpu,
+        xd_date: rolledDate,
+        is_projected: true,
+      });
+      existingDates.add(rolledDate);
+      const rolledTs = parseLocalDateParts(rolledDate)?.getTime();
+      if (rolledTs) coveredTimestamps.push(rolledTs);
+      generatedAny = true;
+    }
+  }
+
+  // กลยุทธ์ที่ 2 (Fallback กรณีมีประวัติแค่งวดเดียว หรือยังไม่มีรอบพอใน 12 เดือนข้างหน้า)
+  const totalFutureRegular = futureRegular.length + newItems.length;
+  if (!generatedAny && totalFutureRegular === 0) {
+    const oneYearAgoDate = new Date(today);
+    oneYearAgoDate.setFullYear(today.getFullYear() - 1);
+    const oneYearAgoKey = getLocalDateString(oneYearAgoDate);
+
+    const trailingScheds = regularList.filter((s) => s.xd_date >= oneYearAgoKey && s.xd_date <= todayKey);
+    const trailingCount = trailingScheds.length;
+
+    const stepMonths =
+      trailingCount >= 10 ? 1 : trailingCount >= 3 ? 3 : trailingCount >= 2 ? 6 : 12;
+
+    let currentDateStr = latestExisting.xd_date;
+    let guard = 0;
+    while (guard < 36) {
+      guard++;
+      currentDateStr = addMonthsSafe(currentDateStr, stepMonths);
+      if (currentDateStr > oneYearAheadKey) break;
+
+      if (currentDateStr >= todayKey && !hasConflictNearby(currentDateStr)) {
+        newItems.push({
+          asset_id: asset.id,
+          dpu: latestDpu,
+          xd_date: currentDateStr,
+          is_projected: true,
+        });
+        existingDates.add(currentDateStr);
+        coveredTimestamps.push(new Date(currentDateStr).getTime());
+      }
+    }
+  }
+
+  return newItems;
+}
+
 /**
  * ตรวจสอบและต่ออายุรอบเงินปันผล/ดอกเบี้ย 12 เดือนล่วงหน้า (Rolling Dividend Schedule Generator)
  * ป้องกันปัญหารอบปันผลหมดอายุกลายเป็น 0 เมื่อเวลาผ่านไปข้ามปี
@@ -53,15 +243,8 @@ export async function rollExpiredDividendSchedulesIfNeeded(assets: AssetSummary[
   const activeAssets = assets.filter((a) => a.id && !a.is_archived);
   if (activeAssets.length === 0) return 0;
 
-  const todayKey = getLocalDateString();
-  const today = new Date();
-  const oneYearAhead = new Date(today);
-  oneYearAhead.setFullYear(today.getFullYear() + 1);
-  const oneYearAheadKey = getLocalDateString(oneYearAhead);
-
   try {
     const specialIds = await getSpecialScheduleIds().catch(() => new Set<string>());
-    const isSpecialSched = (s: any) => Boolean(s.is_special) || specialIds.has(s.id);
 
     const activeAssetIds = activeAssets.map((a) => a.id);
     const { data: allSchedules, error } = await supabase
@@ -81,135 +264,14 @@ export async function rollExpiredDividendSchedulesIfNeeded(assets: AssetSummary[
       schedulesByAsset.set(s.asset_id, list);
     });
 
-    const newSchedulesToInsert: {
-      asset_id: string;
-      dpu: number;
-      xd_date: string;
-      is_projected: boolean;
-    }[] = [];
+    const newSchedulesToInsert: RollingScheduleCandidate[] = [];
+    const today = new Date();
 
     for (const asset of activeAssets) {
       const existingList = schedulesByAsset.get(asset.id) || [];
-      const futureSchedules = existingList.filter((s) => s.xd_date >= todayKey);
-
-      // ตรวจสอบว่ามีรอบปันผลที่ครอบคลุมถึงช่วงปลายของกรอบ 12 เดือนข้างหน้าหรือไม่ (อย่างน้อย 9 เดือนข้างหน้า)
-      const hasCoverageUntilLateHorizon = futureSchedules.some((s) => {
-        const schedTime = new Date(s.xd_date).getTime();
-        const nineMonthsAhead = new Date(today.getFullYear(), today.getMonth() + 9, 1).getTime();
-        return schedTime >= nineMonthsAhead;
-      });
-
-      if (hasCoverageUntilLateHorizon && futureSchedules.length >= 2) {
-        continue;
-      }
-
-      const existingDates = new Set(existingList.map((s) => s.xd_date));
-
-      if (asset.asset_type === 'CASH') {
-        // สำหรับ CASH: ตรวจสอบความถี่จริง (MONTHLY / SEMI_ANNUAL / ANNUAL) ด้วย detectCashFrequency
-        const cashFreq = detectCashFrequency(existingList.map((s) => s.xd_date));
-        const divisor = cashFreq === 'MONTHLY' ? 12 : cashFreq === 'SEMI_ANNUAL' ? 2 : 1;
-        const currentYear = today.getFullYear();
-        const candidateDates: string[] = [];
-
-        if (cashFreq === 'MONTHLY') {
-          for (const yr of [currentYear, currentYear + 1]) {
-            for (let m = 0; m < 12; m++) {
-              candidateDates.push(`${yr}-${String(m + 1).padStart(2, '0')}-28`);
-            }
-          }
-        } else if (cashFreq === 'SEMI_ANNUAL') {
-          for (const yr of [currentYear, currentYear + 1]) {
-            candidateDates.push(`${yr}-06-30`, `${yr}-12-31`);
-          }
-        } else {
-          for (const yr of [currentYear, currentYear + 1]) {
-            candidateDates.push(`${yr}-12-31`);
-          }
-        }
-
-        // ใช้ DPU จากงวดเดิมที่มีค่า > 0 เท่านั้น (ห้ามใช้ asset.current_price เพราะ CASH เก็บเป็น 1.0000 บาท/หน่วย)
-        const validCashScheds = existingList.filter((s) => Number(s.dpu) > 0);
-        const prevSched = validCashScheds[validCashScheds.length - 1];
-        const defaultAnnualRate = 0.015;
-        const dpuToUse = prevSched
-          ? Number(prevSched.dpu)
-          : Number((defaultAnnualRate / divisor).toFixed(6));
-
-        for (const cDate of candidateDates) {
-          if (cDate >= todayKey && cDate <= oneYearAheadKey && !existingDates.has(cDate)) {
-            newSchedulesToInsert.push({
-              asset_id: asset.id,
-              dpu: dpuToUse,
-              xd_date: cDate,
-              is_projected: true,
-            });
-            existingDates.add(cDate);
-          }
-        }
-      } else {
-        // สำหรับ STOCKS และ FUNDS:
-        if (existingList.length === 0) continue;
-
-        // หางวดปกติล่าสุดที่มี DPU > 0 (ไม่รวมงวดพิเศษ)
-        const validScheds = existingList.filter((s) => Number(s.dpu) > 0 && !isSpecialSched(s));
-        if (validScheds.length === 0) continue;
-
-        const latestSched = validScheds[validScheds.length - 1];
-        const latestDpu = Number(latestSched.dpu);
-
-        // กลยุทธ์ที่ 1 (Same-Month Next-Year Roll):
-        // สำหรับงวดปกติที่ผ่านมาแล้วหรือกำลังจะหมดอายุ ให้ Roll ไปเป็นเดือนเดิมของปีถัดไป (+12 เดือน)
-        // เพื่อรักษาเดือนที่ขึ้นเครื่องหมายจริงของบริษัทไว้ได้อย่างแม่นยำ
-        let generatedAny = false;
-        for (const pastSched of validScheds) {
-          if (isSpecialSched(pastSched)) continue;
-          const nextYearDate = addMonthsSafe(pastSched.xd_date, 12);
-          if (nextYearDate >= todayKey && nextYearDate <= oneYearAheadKey && !existingDates.has(nextYearDate)) {
-            newSchedulesToInsert.push({
-              asset_id: asset.id,
-              dpu: Number(pastSched.dpu) > 0 ? Number(pastSched.dpu) : latestDpu,
-              xd_date: nextYearDate,
-              is_projected: true,
-            });
-            existingDates.add(nextYearDate);
-            generatedAny = true;
-          }
-        }
-
-        // กลยุทธ์ที่ 2 (Fallback กรณีเป็นสินทรัพย์ใหม่ที่มีแค่งวดเดียว หรือยังไม่มีรอบในอนาคต):
-        // ตรวจสอบความถี่จากจำนวนงวดในรอบ 365 วันล่าสุด (Trailing 1 Year Count) เท่านั้น
-        // ห้ามใช้ existingList.length รวมทั้งหมด เพื่อป้องกันตัวเลขสะสมข้ามปีเพี้ยน
-        const futureCount = Array.from(existingDates).filter((d) => d >= todayKey && d <= oneYearAheadKey).length;
-        if (!generatedAny && futureCount < 2) {
-          const oneYearAgoDate = new Date(today);
-          oneYearAgoDate.setFullYear(today.getFullYear() - 1);
-          const oneYearAgoKey = getLocalDateString(oneYearAgoDate);
-
-          const trailingScheds = validScheds.filter((s) => s.xd_date >= oneYearAgoKey && s.xd_date <= todayKey);
-          const trailingCount = trailingScheds.length;
-
-          const stepMonths =
-            trailingCount >= 10 ? 1 : trailingCount >= 3 ? 3 : trailingCount >= 2 ? 6 : 12;
-
-          let currentDateStr = latestSched.xd_date;
-          let guard = 0;
-          while (guard < 16) {
-            guard++;
-            currentDateStr = addMonthsSafe(currentDateStr, stepMonths);
-            if (currentDateStr > oneYearAheadKey) break;
-
-            if (currentDateStr >= todayKey && !existingDates.has(currentDateStr)) {
-              newSchedulesToInsert.push({
-                asset_id: asset.id,
-                dpu: latestDpu,
-                xd_date: currentDateStr,
-                is_projected: true,
-              });
-              existingDates.add(currentDateStr);
-            }
-          }
-        }
+      const missing = buildMissingRollingSchedulesForAsset(asset, existingList, specialIds, today);
+      if (missing.length > 0) {
+        newSchedulesToInsert.push(...missing);
       }
     }
 

@@ -118,7 +118,7 @@ export function calculatePortfolioReturns(
       // ถือว่าได้รับเงินแล้วถ้า:
       // 1. ผู้ใช้กดยืนยันว่าเงินเข้าแล้ว (is_projected === false)
       // 2. หรือวันที่จ่ายเงินจริง/ประมาณการผ่านไปแล้ว (payoutDateObj <= today)
-      const isReceived = schedule.is_projected === false || payoutDateObj.getTime() <= today.getTime();
+      const isReceived = isDividendScheduleReceived(schedule.is_projected, payoutDateObj, today);
       if (!isReceived) return;
 
       const { eligibleShares, effectiveTxs } = resolveScheduleEligiblePosition(
@@ -259,5 +259,54 @@ export function calculateAnnualYoYMetrics(
     diff,
     yoyPercent,
     hasPriorYearData,
+  };
+}
+
+/**
+ * เกณฑ์กลางตัดสินว่ารอบปันผล/ดอกเบี้ยนี้ถือว่า "รับแล้ว (Received)" หรือยัง:
+ * - ผู้ใช้กดยืนยันแล้ว (isProjected === false)
+ * - หรือวันที่จ่ายเงินจริง/ประมาณการถึงหรือผ่านไปแล้ว (payoutDateObj <= today)
+ * ทำให้กรณีผู้ใช้ลืมเข้ามากดยืนยันหลายวัน ยอดรับแล้วบนหัวกราฟและข้างในหน้ารายเดือนยังคงตรงกัน
+ */
+export function isDividendScheduleReceived(
+  isProjected: boolean | null | undefined,
+  payoutDateObj: Date,
+  today: Date = new Date()
+): boolean {
+  if (isProjected === false) return true;
+  const ref = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const pay = new Date(
+    payoutDateObj.getFullYear(),
+    payoutDateObj.getMonth(),
+    payoutDateObj.getDate()
+  );
+  return pay.getTime() <= ref.getTime();
+}
+
+/**
+ * สรุปยอดรวม / รับแล้ว / รอรับ จากรายการรายเดือนตามสถานะจริงของแต่ละรายการ (ไม่เหมารวมทั้งเดือน)
+ */
+export function summarizeForecastStatus(
+  months: { details: { netAmount: number; isReceived?: boolean; isProjected?: boolean }[] }[]
+): { total: number; received: number; pending: number } {
+  let received = 0;
+  let pending = 0;
+
+  for (const m of months) {
+    for (const d of m.details) {
+      const itemReceived =
+        d.isReceived !== undefined ? d.isReceived : d.isProjected === false;
+      if (itemReceived) {
+        received += d.netAmount;
+      } else {
+        pending += d.netAmount;
+      }
+    }
+  }
+
+  return {
+    total: received + pending,
+    received,
+    pending,
   };
 }

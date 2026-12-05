@@ -17,6 +17,7 @@ export interface UpcomingSchedule {
   symbol: string;
   assetType: AssetType;
   dateStr: string;
+  xdDate?: string;
   diffDays: number;
   amount: number;
   isInterest: boolean;

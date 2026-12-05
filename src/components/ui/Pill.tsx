@@ -43,6 +43,7 @@ export function Pill({ kind = 'outline', label, size = 'sm', onPress, accessibil
     paddingHorizontal: size === 'sm' ? 10 : 14,
     paddingVertical: size === 'sm' ? 2 : 6,
     alignSelf: 'flex-start',
+    flexShrink: 0,
   };
   const text = <CalmText variant="mono" size={size === 'sm' ? 11 : 12} color={l.fg}>{label}</CalmText>;
   if (!onPress) return <View style={[body, style]}>{text}</View>;
